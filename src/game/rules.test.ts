@@ -4,15 +4,20 @@ import {
   addEventIdIfNew,
   advanceNightClock,
   applyLikeEnergy,
+  censorProfanity,
   classifyGiftTier,
   computeTimeOfDayPalette,
+  createPoll,
   drainEnergy,
   formatNightClock,
   matchesSpawnKeyword,
   normalizeIncomingTikFinityPayload,
+  parsePollVote,
   pickKtpInspection,
   pickRandomDisturbance,
+  resolveBubbleStacks,
   resolveLikeMilestone,
+  resolvePollWinner,
   resolveSecurityStatus,
   updateLeaderboard,
 } from './rules';
@@ -190,3 +195,38 @@ test('normalizeIncomingTikFinityPayload parses TikFinity chat, like, and gift pa
   );
   assert.equal(pendingStreak, null);
 });
+
+test('censorProfanity masks Indonesian bad words cleanly', () => {
+  assert.equal(censorProfanity('Halo pak, jangan kampret ya'), 'Halo pak, jangan k****** ya');
+  assert.equal(censorProfanity('Assalamualaikum pak satpam'), 'Assalamualaikum pak satpam');
+});
+
+test('parsePollVote and poll lifecycle resolve winners correctly', () => {
+  assert.equal(parsePollVote('1'), 'A');
+  assert.equal(parsePollVote('#1 boleh masuk'), 'A');
+  assert.equal(parsePollVote('2'), 'B');
+  assert.equal(parsePollVote('suruh pulang'), null);
+  assert.equal(parsePollVote('pulang'), 'B');
+
+  const poll = createPoll('Warga boleh masuk?', 'Masuk', 'Pulang', 1000, 10000);
+  assert.equal(resolvePollWinner(poll), 'tie');
+  poll.votesA = 7;
+  poll.votesB = 3;
+  assert.equal(resolvePollWinner(poll), 'A');
+});
+
+test('resolveBubbleStacks shifts colliding lower-priority bubbles upward', () => {
+  const placed = resolveBubbleStacks(
+    [
+      { id: 'disturb', x: 200, y: 400, width: 140, height: 26, priority: 2 },
+      { id: 'resident', x: 210, y: 404, width: 140, height: 24, priority: 1 },
+    ],
+    6,
+    120
+  );
+  const dY = placed.get('disturb')!;
+  const rY = placed.get('resident')!;
+  assert.equal(dY, 400);
+  assert.ok(rY <= dY - 26 - 6, `Expected resident bubble above disturbance (${rY} <= ${dY - 32})`);
+});
+

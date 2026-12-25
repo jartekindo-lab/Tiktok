@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildBatchedLikeTtsItem,
+  buildBlackoutTtsItem,
+  buildDawnReportTtsItem,
   buildManualTtsItem,
   buildMilestoneTtsItem,
+  buildPollResultTtsItem,
   buildTtsItemForEvent,
   enqueueTtsItem,
   sanitizeForSpeech,
@@ -196,3 +199,58 @@ test('enqueueTtsItem prioritizes high events and caps low-priority backlog', () 
     ['4']
   );
 });
+
+test('blackout, poll, dawn report TTS and profanity filter work cleanly', () => {
+  const bOn = buildBlackoutTtsItem(true);
+  assert.equal(bOn.priority, 'high');
+  assert.match(bOn.text, /padam/i);
+
+  const bOff = buildBlackoutTtsItem(false);
+  assert.match(bOff.text, /nyala/i);
+
+  const p = buildPollResultTtsItem({
+    id: 'p1',
+    question: 'Masuk?',
+    optionA: 'Boleh',
+    optionB: 'Pulang',
+    votesA: 8,
+    votesB: 2,
+    endsAt: 0,
+    resolved: true,
+    winner: 'A',
+  });
+  assert.match(p.text, /Boleh/);
+  assert.match(p.text, /8/);
+
+  const dawn = buildDawnReportTtsItem({
+    id: 'd1',
+    shiftNumber: 2,
+    totalPassed: 12,
+    totalLikes: 150,
+    totalDisturbances: 3,
+    totalRaids: 1,
+    topSultan: { username: 'rt', nickname: 'Pak RT', coins: 200, lastGift: 'Singa' },
+    newPassedRecord: true,
+    newLikesRecord: false,
+    generatedAt: 1000,
+  });
+  assert.match(dawn.text, /12 warga/);
+  assert.match(dawn.text, /Pak RT/);
+
+  const censored = buildTtsItemForEvent(
+    {
+      id: 'c-bad',
+      source: 'simulator',
+      timestamp: 1000,
+      type: 'comment',
+      username: 'user1',
+      nickname: 'User',
+      comment: 'halo kampret pak',
+      shouldSpawnResident: true,
+    },
+    { profanityFilter: true }
+  );
+  assert.ok(censored);
+  assert.ok(!/kampret/i.test(censored.text));
+});
+

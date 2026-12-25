@@ -4,14 +4,16 @@ import { StageHud } from './components/StageHud';
 import { TestingPanel } from './components/TestingPanel';
 import { TitleOverlay } from './components/TitleOverlay';
 import { PosRonda3DEngine } from './game/scene3d/engine3d';
-import { addEventIdIfNew } from './game/rules';
+import { addEventIdIfNew, DEFAULT_LIVE_PRESETS } from './game/rules';
 import { soundEngine } from './game/sound';
 import { ttsEngine, type TtsStatusSnapshot } from './game/tts';
 import type { TtsEngineMode, TtsVoice } from './game/ttsScripts';
 import type {
   ClientSimulatePayload,
+  LivePresets,
   ServerGameSnapshot,
   ServerWsMessage,
+  SoundboardEffect,
 } from './game/types';
 
 const AMBIENCE_STORAGE_KEY = 'pos_ronda_ambience_vol';
@@ -34,8 +36,11 @@ const INITIAL_SNAPSHOT: ServerGameSnapshot = {
   portalEnergy: 78,
   securityStatus: 'Aman',
   weatherMode: 'clear',
+  blackoutActive: false,
   totalPassed: 0,
   totalLikes: 0,
+  totalDisturbances: 0,
+  totalRaids: 0,
   milestoneStep: 50,
   nextMilestoneLikes: 50,
   spotlightEndsAt: 0,
@@ -44,6 +49,9 @@ const INITIAL_SNAPSHOT: ServerGameSnapshot = {
     bestLikes: 0,
     totalSessions: 1,
   },
+  presets: DEFAULT_LIVE_PRESETS,
+  activePoll: null,
+  dawnReport: null,
   leaderboard: [
     { username: 'pak_rt_sultan', nickname: 'Pak RT Sultan', coins: 120, lastGift: 'Topi Sultan' },
     { username: 'mbak_siti_kos', nickname: 'Siti Kos B', coins: 45, lastGift: 'Donat' },
@@ -134,6 +142,10 @@ export default function App() {
     soundEngine.setRaining(snapshot.weatherMode === 'rain');
   }, [snapshot.weatherMode]);
 
+  useEffect(() => {
+    ttsEngine.setProfanityFilter(snapshot.presets.profanityFilter);
+  }, [snapshot.presets.profanityFilter]);
+
   // Mount Three.js 3D engine once
   useEffect(() => {
     const mount = mountRef.current;
@@ -195,6 +207,25 @@ export default function App() {
             engineRef.current?.syncSnapshot(msg.snapshot);
             engineRef.current?.triggerMilestoneCelebration(msg.milestone, msg.triggerUser);
             ttsEngine.speakMilestone(msg.milestone, msg.triggerUser);
+          } else if (msg.type === 'blackout:changed') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            ttsEngine.speakBlackout(msg.active);
+            showBanner(
+              msg.active ? 'MATI LISTRIK!' : 'LISTRIK NYALA!',
+              msg.active ? 'Tap layar untuk menyalakan genset!' : 'Lampu kompleks kembali terang!',
+              msg.active ? 'rose' : 'emerald'
+            );
+          } else if (msg.type === 'poll:updated') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            if (msg.poll?.resolved) {
+              ttsEngine.speakPollResult(msg.poll);
+            }
+          } else if (msg.type === 'dawn:report') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            ttsEngine.speakDawnReport(msg.report);
           } else if (msg.type === 'status:tikfinity') {
             setSnapshot((prev) => ({
               ...prev,
@@ -227,7 +258,7 @@ export default function App() {
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       if (ws) ws.close();
     };
-  }, []);
+  }, [showBanner]);
 
   const handleStart = useCallback(() => {
     soundEngine.unlock();
@@ -275,6 +306,16 @@ export default function App() {
 
   const handleStopTts = useCallback(() => {
     ttsEngine.stop();
+  }, []);
+
+  const handleSkipTts = useCallback(() => {
+    ttsEngine.skipCurrent();
+  }, []);
+
+  const handleSoundboard = useCallback((effect: SoundboardEffect) => {
+    soundEngine.unlock();
+    soundEngine.playSoundboard(effect);
+    engineRef.current?.triggerSoundboardFeedback(effect);
   }, []);
 
   const handleChangeAmbienceVolume = useCallback((vol: number) => {
@@ -333,6 +374,17 @@ export default function App() {
     },
     [handleSimulate]
   );
+
+  const handleUpdatePresets = useCallback(
+    (partial: Partial<LivePresets>) => {
+      void handleSimulate({ action: 'presets', presets: partial });
+    },
+    [handleSimulate]
+  );
+
+  const handleDismissDawnReport = useCallback(() => {
+    void handleSimulate({ action: 'dismiss_dawn_report' });
+  }, [handleSimulate]);
 
   // Global keyboard shortcuts: H (panel), M (mute), T (TTS), R (rain), O (OBS mode), Enter/Space (start)
   useEffect(() => {
@@ -449,6 +501,10 @@ export default function App() {
               activeBanner={activeBanner}
               ttsState={ttsState}
               weatherMode={snapshot.weatherMode}
+              blackoutActive={snapshot.blackoutActive}
+              activePoll={snapshot.activePoll}
+              dawnReport={snapshot.dawnReport}
+              onDismissDawnReport={handleDismissDawnReport}
               totalLikes={snapshot.totalLikes}
               nextMilestoneLikes={snapshot.nextMilestoneLikes}
               milestoneStep={snapshot.milestoneStep}
@@ -470,6 +526,11 @@ export default function App() {
               weatherMode={snapshot.weatherMode}
               onToggleWeather={handleToggleWeather}
               onSetTime={handleSetTime}
+              blackoutActive={snapshot.blackoutActive}
+              activePoll={snapshot.activePoll}
+              presets={snapshot.presets}
+              onUpdatePresets={handleUpdatePresets}
+              onSoundboard={handleSoundboard}
               obsMode={obsMode}
               onToggleObsMode={handleToggleObsMode}
               ttsState={ttsState}
@@ -478,6 +539,7 @@ export default function App() {
               onTestTts={handleTestTts}
               onSpeakManual={handleSpeakManual}
               onStopTts={handleStopTts}
+              onSkipTts={handleSkipTts}
               wsConnected={wsConnected}
               tikfinityConnected={snapshot.tikfinityConnected}
               tikfinityReconnecting={snapshot.tikfinityReconnecting}

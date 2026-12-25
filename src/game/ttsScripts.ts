@@ -1,4 +1,5 @@
-import type { TikTokGameEvent } from './types';
+import { censorProfanity } from './rules';
+import type { DawnReport, LivePoll, TikTokGameEvent } from './types';
 
 export type TtsEngineMode = 'gemini' | 'browser';
 export type TtsVoice = 'Charon' | 'Puck' | 'Kore' | 'Fenrir' | 'Zephyr';
@@ -161,6 +162,65 @@ export function buildMilestoneTtsItem(milestone: number, triggerUser: string): T
   };
 }
 
+export function buildBlackoutTtsItem(active: boolean): TtsQueueItem {
+  return {
+    id: `tts-blackout-${active ? 'on' : 'off'}-${Date.now()}`,
+    text: active
+      ? 'Waduh! Listrik kompleks padam! Ayo tap layar ramai-ramai biar genset pos ronda nyala lagi!'
+      : 'Alhamdulillah! Genset nyala, lampu kompleks terang lagi! Makasih warga!',
+    speakerLabel: active ? 'MATI LAMPU!' : 'Pak Satpam',
+    voice: active ? 'Fenrir' : 'Charon',
+    style: active
+      ? 'Surprised, urgent yet playful Indonesian night guard announcing a neighborhood blackout'
+      : 'Relieved, joyful Indonesian night guard cheering as the power comes back on',
+    priority: 'high',
+    delayMs: 120,
+    rate: active ? 1.08 : 1.04,
+    pitch: active ? 1.04 : 0.96,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildPollResultTtsItem(poll: LivePoll): TtsQueueItem {
+  const winner = poll.winner ?? (poll.votesA > poll.votesB ? 'A' : poll.votesB > poll.votesA ? 'B' : 'tie');
+  const text =
+    winner === 'A'
+      ? `Voting selesai! Mayoritas pilih ${poll.optionA} dengan ${poll.votesA} suara!`
+      : winner === 'B'
+        ? `Voting selesai! Mayoritas pilih ${poll.optionB} dengan ${poll.votesB} suara!`
+        : `Voting seri nih! ${poll.votesA} lawan ${poll.votesB}. Pak Satpam yang putuskan!`;
+  return {
+    id: `tts-poll-${poll.id}-${Date.now()}`,
+    text,
+    speakerLabel: 'Hasil Voting',
+    voice: 'Charon',
+    style: 'Warm, lively Indonesian neighborhood guard announcing a community poll result',
+    priority: 'high',
+    delayMs: 140,
+    rate: 1.05,
+    pitch: 0.96,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildDawnReportTtsItem(report: DawnReport): TtsQueueItem {
+  const sultanLine = report.topSultan
+    ? ` Sultan malam ini adalah ${sanitizeForSpeech(report.topSultan.nickname, 26)}.`
+    : '';
+  return {
+    id: `tts-dawn-${report.id}`,
+    text: `Sudah jam lima subuh! Laporan shift malam selesai: ${report.totalPassed} warga lolos dan ${report.totalLikes} tap layar.${sultanLine} Selamat istirahat warga!`,
+    speakerLabel: 'Laporan Subuh',
+    voice: 'Charon',
+    style: 'Warm, calm, proud Indonesian night guard wrapping up the night shift at dawn',
+    priority: 'high',
+    delayMs: 220,
+    rate: 1.0,
+    pitch: 0.94,
+    createdAt: Date.now(),
+  };
+}
+
 export function buildBatchedLikeTtsItem(names: string[], totalLikes: number): TtsQueueItem | null {
   const uniqueNames = Array.from(
     new Set(names.map((n) => sanitizeForSpeech(n, 24)).filter(Boolean))
@@ -195,6 +255,7 @@ export function buildTtsItemForEvent(
     now?: number;
     lastLikeTtsAt?: number;
     likeCooldownMs?: number;
+    profanityFilter?: boolean;
     rng?: () => number;
   } = {}
 ): TtsQueueItem | null {
@@ -205,7 +266,8 @@ export function buildTtsItemForEvent(
 
   if (event.type === 'comment') {
     if (!event.shouldSpawnResident) return null;
-    const comment = sanitizeForSpeech(event.comment || 'Assalamualaikum pak', 90);
+    const rawComment = sanitizeForSpeech(event.comment || 'Assalamualaikum pak', 90);
+    const comment = options.profanityFilter === false ? rawComment : censorProfanity(rawComment);
     if (!comment) return null;
     const voice = WARGA_VOICES[hashString(event.username || name) % WARGA_VOICES.length];
     const ktpNote =

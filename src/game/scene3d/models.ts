@@ -886,6 +886,8 @@ export interface ResidentRig {
   legR: THREE.Mesh;
   armL: THREE.Mesh;
   armR: THREE.Mesh;
+  umbrella: THREE.Group;
+  vipCrown: THREE.Group;
 }
 
 export function buildResident3D(
@@ -1059,8 +1061,54 @@ export function buildResident3D(
     body.add(hair);
   }
 
+  // Folded-in toggleable rain umbrella (shown automatically during rain)
+  const umbrella = new THREE.Group();
+  const umbColor = [0x0ea5e9, 0xf43f5e, 0xfbbf24, 0x10b981, 0x8b5cf6][seed % 5];
+  const umbPole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.015, 0.015, 0.72, 6),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 })
+  );
+  umbPole.position.set(0.24, 1.08, 0.14);
+  const umbCanopy = new THREE.Mesh(
+    new THREE.SphereGeometry(0.58, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.44),
+    new THREE.MeshStandardMaterial({
+      color: umbColor,
+      roughness: 0.45,
+      side: THREE.DoubleSide,
+    })
+  );
+  umbCanopy.position.set(0.12, 1.24, 0.08);
+  umbrella.add(umbPole, umbCanopy);
+  umbrella.visible = false;
+  body.add(umbrella);
+
+  // Golden VIP Sultan crown & subtle halo ring (shown for Top 3 Sultan donors)
+  const vipCrown = new THREE.Group();
+  const crownMat = new THREE.MeshStandardMaterial({
+    color: 0xfbbf24,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+    metalness: 0.88,
+  });
+  const crownBand = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.1, 6), crownMat);
+  crownBand.position.y = 1.26;
+  const gemMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.12, 4), crownMat);
+    tip.position.set(Math.cos(a) * 0.14, 1.35, Math.sin(a) * 0.14);
+    vipCrown.add(tip);
+  }
+  const crownHalo = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.016, 6, 18), gemMat);
+  crownHalo.rotation.x = Math.PI / 2;
+  crownHalo.position.y = 1.38;
+  vipCrown.add(crownBand, crownHalo);
+  vipCrown.visible = false;
+  body.add(vipCrown);
+
   group.add(body);
-  return { group, body, legL, legR, armL, armR };
+  return { group, body, legL, legR, armL, armR, umbrella, vipCrown };
 }
 
 export interface NasgorCartRig {
@@ -1797,4 +1845,161 @@ export function buildMotorBrong3D(
 
   return { group, wheelF, wheelR, exhaustPos: new THREE.Vector3(0.82, 0.46, 0.2) };
 }
+
+export interface HansipRig {
+  group: THREE.Group;
+  head: THREE.Group;
+  armR: THREE.Group;
+}
+
+/** Friendly co-host Bang Hansip / Pak RT sitting near Pos Satpam with hot coffee */
+export function buildBangHansip3D(textures: RondaTextures, castShadow: boolean): HansipRig {
+  const group = new THREE.Group();
+  group.add(createContactShadow(textures.contactShadowMap, 0.56));
+
+  const hansipGreen = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.78 });
+  const darkPants = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xdfa274, roughness: 0.65 });
+  const sarungMat = new THREE.MeshStandardMaterial({
+    map: textures.sarungMap,
+    color: 0xffffff,
+    roughness: 0.88,
+  });
+
+  // Seated legs & flip-flops
+  const legGeo = new THREE.CapsuleGeometry(0.085, 0.26, 5, 10);
+  const legL = new THREE.Mesh(legGeo, darkPants);
+  legL.position.set(-0.12, 0.34, 0.18);
+  legL.rotation.x = Math.PI / 2 - 0.15;
+  const legR = legL.clone();
+  legR.position.x = 0.12;
+  const shinL = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.34, 8), skinMat);
+  shinL.position.set(-0.12, 0.18, 0.32);
+  const shinR = shinL.clone();
+  shinR.position.x = 0.12;
+  group.add(legL, legR, shinL, shinR);
+
+  // Torso with draped sarung scarf over shoulder
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.32, 6, 12), hansipGreen);
+  torso.position.set(0, 0.68, 0);
+  torso.castShadow = castShadow;
+  const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.54, 0.44), sarungMat);
+  scarf.position.set(-0.14, 0.72, 0.02);
+  scarf.rotation.z = 0.12;
+  group.add(torso, scarf);
+
+  // Left arm resting + right arm holding coffee cup
+  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.24, 5, 8), hansipGreen);
+  armL.position.set(-0.26, 0.68, 0.08);
+  armL.rotation.x = -0.6;
+  group.add(armL);
+
+  const armR = new THREE.Group();
+  armR.position.set(0.26, 0.78, 0);
+  const armMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.24, 5, 8), hansipGreen);
+  armMesh.position.set(0, -0.14, 0.12);
+  armMesh.rotation.x = -1.1;
+  const cup = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.065, 0.055, 0.12, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.25 })
+  );
+  cup.position.set(0, -0.16, 0.28);
+  armR.add(armMesh, cup);
+  group.add(armR);
+
+  // Friendly head + traditional black peci
+  const head = new THREE.Group();
+  head.position.set(0, 1.12, 0);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), skinMat);
+  skull.castShadow = castShadow;
+  const peci = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.21, 0.15, 14),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 })
+  );
+  peci.position.y = 0.2;
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+  const eL = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 6), eyeMat);
+  eL.position.set(-0.07, 0.02, 0.195);
+  const eR = eL.clone();
+  eR.position.x = 0.07;
+  const stache = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.035, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+  );
+  stache.position.set(0, -0.06, 0.21);
+  head.add(skull, peci, eL, eR, stache);
+  group.add(head);
+
+  return { group, head, armR };
+}
+
+export interface DogRig {
+  group: THREE.Group;
+  tail: THREE.Mesh;
+  head: THREE.Group;
+}
+
+/** Cute kampung guard dog beside Pos Satpam that barks at maling/pocong/razia */
+export function buildAnjingKampung3D(textures: RondaTextures, castShadow: boolean): DogRig {
+  const group = new THREE.Group();
+  group.add(createContactShadow(textures.contactShadowMap, 0.5));
+
+  const furMat = new THREE.MeshStandardMaterial({ color: 0xc28748, roughness: 0.86 });
+  const bellyMat = new THREE.MeshStandardMaterial({ color: 0xead2b2, roughness: 0.9 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.3 });
+
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.36, 6, 10), furMat);
+  body.rotation.z = Math.PI / 2;
+  body.position.set(0, 0.34, 0);
+  body.castShadow = castShadow;
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), bellyMat);
+  chest.position.set(0.18, 0.33, 0);
+  group.add(body, chest);
+
+  const legGeo = new THREE.CylinderGeometry(0.045, 0.038, 0.24, 6);
+  for (const [lx, lz] of [
+    [-0.16, -0.09],
+    [-0.16, 0.09],
+    [0.16, -0.09],
+    [0.16, 0.09],
+  ]) {
+    const leg = new THREE.Mesh(legGeo, furMat);
+    leg.position.set(lx, 0.13, lz);
+    group.add(leg);
+  }
+
+  const head = new THREE.Group();
+  head.position.set(0.32, 0.52, 0);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), furMat);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.12), bellyMat);
+  snout.position.set(0.14, -0.03, 0);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 6), noseMat);
+  nose.position.set(0.22, -0.01, 0);
+  const earGeo = new THREE.ConeGeometry(0.055, 0.14, 4);
+  const earL = new THREE.Mesh(earGeo, furMat);
+  earL.position.set(-0.02, 0.17, -0.1);
+  earL.rotation.x = -0.35;
+  const earR = earL.clone();
+  earR.position.z = 0.1;
+  earR.rotation.x = 0.35;
+  const eyeGeo = new THREE.SphereGeometry(0.022, 6, 6);
+  const eL = new THREE.Mesh(eyeGeo, noseMat);
+  eL.position.set(0.11, 0.05, -0.065);
+  const eR = eL.clone();
+  eR.position.z = 0.065;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.026, 6, 12), collarMat);
+  collar.rotation.y = Math.PI / 2;
+  collar.position.set(-0.05, -0.12, 0);
+  head.add(skull, snout, nose, earL, earR, eL, eR, collar);
+  group.add(head);
+
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.22, 4, 6), furMat);
+  tail.position.set(-0.34, 0.48, 0);
+  tail.rotation.z = 0.65;
+  group.add(tail);
+
+  return { group, tail, head };
+}
+
 

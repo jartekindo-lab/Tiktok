@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Clock,
   CloudRain,
   Crown,
@@ -7,12 +8,20 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
+  Sunrise,
   Volume2,
   Zap,
+  ZapOff,
 } from 'lucide-react';
 import { formatNightClock } from '../game/rules';
 import type { TtsStatusSnapshot } from '../game/tts';
-import type { SecurityStatus, SultanEntry, WeatherMode } from '../game/types';
+import type {
+  DawnReport,
+  LivePoll,
+  SecurityStatus,
+  SultanEntry,
+  WeatherMode,
+} from '../game/types';
 
 interface StageHudProps {
   nightMinutes: number;
@@ -27,6 +36,10 @@ interface StageHudProps {
   } | null;
   ttsState?: TtsStatusSnapshot;
   weatherMode?: WeatherMode;
+  blackoutActive?: boolean;
+  activePoll?: LivePoll | null;
+  dawnReport?: DawnReport | null;
+  onDismissDawnReport?: () => void;
   totalLikes?: number;
   nextMilestoneLikes?: number;
   milestoneStep?: number;
@@ -72,6 +85,10 @@ export function StageHud({
   activeBanner,
   ttsState,
   weatherMode = 'clear',
+  blackoutActive = false,
+  activePoll = null,
+  dawnReport = null,
+  onDismissDawnReport,
   totalLikes = 0,
   nextMilestoneLikes = 50,
   milestoneStep = 50,
@@ -162,9 +179,20 @@ export function StageHud({
                   key={entry.username}
                   className="flex items-center justify-between gap-2 text-slate-100"
                 >
-                  <span className="min-w-0 truncate">
-                    <span className="mr-1.5 font-mono-num text-amber-200/90">{idx + 1}.</span>
-                    <span>{entry.nickname}</span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="font-mono-num text-amber-200/90">{idx + 1}.</span>
+                    {entry.avatarUrl && (
+                      <img
+                        src={entry.avatarUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className="h-4 w-4 shrink-0 rounded-full object-cover ring-1 ring-amber-300/60"
+                      />
+                    )}
+                    <span className="truncate">{entry.nickname}</span>
                   </span>
                   <span className="font-mono-num shrink-0 font-semibold text-amber-100">
                     {entry.coins}
@@ -209,18 +237,156 @@ export function StageHud({
             </div>
           </div>
         </div>
+
+        {/* Blackout status notice */}
+        {blackoutActive && (
+          <div
+            data-testid="blackout-badge"
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/60 bg-slate-950/90 px-3 py-1 text-[11px] font-bold text-amber-200 shadow-lg"
+          >
+            <ZapOff className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+            <span>PLN Padam — Tap layar nyalakan genset!</span>
+          </div>
+        )}
+
+        {/* Live chat poll overlay */}
+        {activePoll && !dawnReport && (
+          <div
+            data-testid="live-poll-card"
+            className="rounded-xl border border-sky-300/35 bg-slate-950/82 px-3 py-2 shadow-lg backdrop-blur-md"
+          >
+            <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-bold tracking-wider text-sky-200 uppercase">
+              <span className="flex items-center gap-1 truncate">
+                <BarChart3 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{activePoll.question}</span>
+              </span>
+              <span className="font-mono-num shrink-0 text-amber-200">
+                {activePoll.resolved
+                  ? activePoll.winner === 'A'
+                    ? '✓ #1'
+                    : activePoll.winner === 'B'
+                      ? '✓ #2'
+                      : 'SERI'
+                  : 'LIVE'}
+              </span>
+            </div>
+            {(() => {
+              const total = Math.max(1, activePoll.votesA + activePoll.votesB);
+              const pctA = Math.round((activePoll.votesA / total) * 100);
+              const pctB = activePoll.votesA + activePoll.votesB === 0 ? 0 : 100 - pctA;
+              return (
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="overflow-hidden rounded-md bg-slate-900/90 px-1.5 py-1">
+                    <div className="flex justify-between gap-1 font-semibold text-emerald-200">
+                      <span className="truncate">1. {activePoll.optionA}</span>
+                      <span className="font-mono-num">{activePoll.votesA}</span>
+                    </div>
+                    <div className="mt-0.5 h-1 rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-emerald-400 transition-all duration-200"
+                        style={{ width: `${pctA}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="overflow-hidden rounded-md bg-slate-900/90 px-1.5 py-1">
+                    <div className="flex justify-between gap-1 font-semibold text-rose-200">
+                      <span className="truncate">2. {activePoll.optionB}</span>
+                      <span className="font-mono-num">{activePoll.votesB}</span>
+                    </div>
+                    <div className="mt-0.5 h-1 rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-rose-400 transition-all duration-200"
+                        style={{ width: `${pctB}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+        {/* Transient Event Toast in normal flow so it never overlaps blackout or poll cards */}
+        {activeBanner && !dawnReport && (
+          <div
+            key={activeBanner.id}
+            role="status"
+            aria-live="polite"
+            className={`animate-event-banner pointer-events-none mx-auto w-[90%] max-w-[320px] rounded-xl border px-3.5 py-2 text-center shadow-lg ${BANNER_ACCENT[activeBanner.accent]}`}
+          >
+            <div className="font-display text-sm font-bold leading-tight">{activeBanner.title}</div>
+            <div className="mt-0.5 truncate text-[11px] opacity-90">{activeBanner.subtitle}</div>
+          </div>
+        )}
       </div>
 
-      {/* Transient Event Toast in upper-middle open sky */}
-      {activeBanner && (
+      {/* Dawn Report (05:00) summary modal */}
+      {dawnReport && (
         <div
-          key={activeBanner.id}
-          role="status"
-          aria-live="polite"
-          className={`animate-event-banner pointer-events-none absolute top-[156px] left-1/2 z-20 w-[86%] max-w-[320px] rounded-xl border px-3.5 py-2 text-center shadow-lg ${BANNER_ACCENT[activeBanner.accent]}`}
+          data-testid="dawn-report-modal"
+          className="pointer-events-auto absolute inset-x-4 top-1/2 z-30 -translate-y-1/2 rounded-2xl border border-amber-300/50 bg-[#121a2d]/95 p-4 text-slate-100 shadow-2xl backdrop-blur-md"
         >
-          <div className="font-display text-sm font-bold leading-tight">{activeBanner.title}</div>
-          <div className="mt-0.5 truncate text-[11px] opacity-90">{activeBanner.subtitle}</div>
+          <div className="flex items-center justify-center gap-2 text-amber-300">
+            <Sunrise className="h-5 w-5" aria-hidden="true" />
+            <h3 className="font-display text-base font-bold tracking-wide">
+              Laporan Shift #{dawnReport.shiftNumber}
+            </h3>
+          </div>
+          <p className="mt-0.5 text-center text-[11px] text-amber-100/80">
+            Jam 05:00 Subuh · Pos Ronda Selesai!
+          </p>
+
+          <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+            <div className="rounded-xl bg-slate-900/85 p-2">
+              <div className="font-mono-num text-lg font-bold text-emerald-300">
+                {dawnReport.totalPassed}
+              </div>
+              <div className="text-[10px] text-slate-300">
+                Warga Lolos {dawnReport.newPassedRecord ? '★ REKOR' : ''}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-900/85 p-2">
+              <div className="font-mono-num text-lg font-bold text-pink-300">
+                {dawnReport.totalLikes}
+              </div>
+              <div className="text-[10px] text-slate-300">
+                Tap Layar {dawnReport.newLikesRecord ? '★ REKOR' : ''}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-900/85 p-2">
+              <div className="font-mono-num text-base font-bold text-sky-300">
+                {dawnReport.totalDisturbances}
+              </div>
+              <div className="text-[10px] text-slate-300">Gangguan</div>
+            </div>
+            <div className="rounded-xl bg-slate-900/85 p-2">
+              <div className="font-mono-num text-base font-bold text-rose-300">
+                {dawnReport.totalRaids}
+              </div>
+              <div className="text-[10px] text-slate-300">Razia</div>
+            </div>
+          </div>
+
+          {dawnReport.topSultan && (
+            <div className="mt-2.5 flex items-center justify-between rounded-xl border border-amber-400/35 bg-amber-950/45 px-3 py-1.5 text-[11px]">
+              <span className="flex items-center gap-1.5 font-semibold text-amber-200">
+                <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+                Top Sultan
+              </span>
+              <span className="truncate font-bold text-white">
+                {dawnReport.topSultan.nickname} ({dawnReport.topSultan.coins})
+              </span>
+            </div>
+          )}
+
+          {onDismissDawnReport && (
+            <button
+              type="button"
+              onClick={onDismissDawnReport}
+              className="mt-3 w-full cursor-pointer rounded-xl bg-amber-400 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300"
+            >
+              Lanjut Shift Baru
+            </button>
+          )}
         </div>
       )}
 

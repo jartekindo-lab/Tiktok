@@ -8,6 +8,8 @@ import {
   SAMPLE_USERS,
   computeTimeOfDayPalette,
   pickKtpInspection,
+  resolveBubbleStacks,
+  type BubbleStackItem,
 } from '../rules';
 import { soundEngine } from '../sound';
 import type {
@@ -16,10 +18,13 @@ import type {
   KtpInspection,
   ResidentOutfit,
   ServerGameSnapshot,
+  SoundboardEffect,
   TikTokGameEvent,
   WeatherMode,
 } from '../types';
 import {
+  buildAnjingKampung3D,
+  buildBangHansip3D,
   buildFightingCats3D,
   buildHouse3D,
   buildMalingAyam3D,
@@ -34,6 +39,8 @@ import {
   buildStreetLamp3D,
   buildTropicalTree3D,
   createBeveledBoxGeo,
+  type DogRig,
+  type HansipRig,
   type MalingRig,
   type MotorBikeRig,
   type NasgorCartRig,
@@ -166,17 +173,32 @@ export class PosRonda3DEngine {
   private posRig: PosSatpamRig;
   private portalRig: PortalGateRig;
   private guardRig: PakSatpamRig;
+  private hansipRig!: HansipRig;
+  private dogRig!: DogRig;
   private sirenRed: THREE.PointLight;
   private sirenBlue: THREE.PointLight;
   private posLampLight: THREE.PointLight;
+  private alleyLight!: THREE.PointLight;
+  private streetLight!: THREE.PointLight;
+  private flashlightSpot!: THREE.SpotLight;
+  private flashlightBeam!: THREE.Mesh;
   private flyingCup: THREE.Mesh;
   private flyingCupActive = false;
   private flyingCupT = 0;
 
-  // Guard floating label DOM
+  // Rain ripples & lightning
+  private ripples: Array<{ mesh: THREE.Mesh; life: number; maxLife: number; active: boolean }> = [];
+  private rippleCursor = 0;
+  private rippleAccum = 0;
+  private lightningTimer = 9.5;
+  private lightningFlash = 0;
+
+  // Guard & dog floating label DOM
   private guardLabelEl: HTMLDivElement | null = null;
   private guardBubbleEl: HTMLDivElement | null = null;
   private guardZzzEl: HTMLDivElement | null = null;
+  private dogBubbleEl: HTMLDivElement | null = null;
+  private dogBarkTimer = 0;
 
   // Dynamic actors
   private residents: ResidentActor[] = [];
@@ -216,6 +238,10 @@ export class PosRonda3DEngine {
   private portalEnergy = 78;
   private nightMinutes = 23 * 60;
   private weatherMode: WeatherMode = 'clear';
+  private blackoutActive = false;
+  private directorMode = true;
+  private vipUsernames = new Set<string>();
+  private avatarMap = new Map<string, string>();
   private raidEndsAt = 0;
   private disturbanceEndsAt = 0;
   private guardSleepEndsAt = 0;
@@ -227,6 +253,10 @@ export class PosRonda3DEngine {
   private camPeekY = 0;
   private targetPeekX = 0;
   private targetPeekY = 0;
+  private camFocusX = 0.12;
+  private camFocusY = 2.8;
+  private camFocusZ = -1.5;
+  private camFocusZoom = 0;
   private isDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
@@ -342,9 +372,9 @@ export class PosRonda3DEngine {
     this.scene.add(moonKey);
 
     // Warm rim/fill from behind alley
-    const alleyLight = new THREE.PointLight(0xffb85c, 22, 16, 1.7);
-    alleyLight.position.set(0.85, 3.8, -5.0);
-    this.scene.add(alleyLight);
+    this.alleyLight = new THREE.PointLight(0xffb85c, 22, 16, 1.7);
+    this.alleyLight.position.set(0.85, 3.8, -5.0);
+    this.scene.add(this.alleyLight);
 
     // Pos Satpam warm interior/porch bulb light (subtle so sign & walls stay crisp)
     this.posLampLight = new THREE.PointLight(0xffbc3b, 14, 11, 1.7);
@@ -352,9 +382,31 @@ export class PosRonda3DEngine {
     this.scene.add(this.posLampLight);
 
     // Streetlamp warm light on right
-    const streetLight = new THREE.PointLight(0xffcc62, 14, 13, 1.8);
-    streetLight.position.set(3.25, 4.4, 0.2);
-    this.scene.add(streetLight);
+    this.streetLight = new THREE.PointLight(0xffcc62, 14, 13, 1.8);
+    this.streetLight.position.set(3.25, 4.4, 0.2);
+    this.scene.add(this.streetLight);
+
+    // Blackout flashlight spotlight + soft volumetric cone attached to Pak Satpam
+    this.flashlightSpot = new THREE.SpotLight(0xfef9c3, 0, 14, Math.PI / 6.5, 0.65, 1.2);
+    this.flashlightSpot.position.set(this.guardX, 1.25, this.guardZ + 0.25);
+    this.flashlightSpot.target.position.set(1.2, 0.4, 1.8);
+    this.scene.add(this.flashlightSpot, this.flashlightSpot.target);
+
+    this.flashlightBeam = new THREE.Mesh(
+      new THREE.ConeGeometry(1.15, 5.2, 18, 1, true),
+      new THREE.MeshBasicMaterial({
+        map: this.textures.lightConeMap,
+        color: 0xfef9c3,
+        transparent: true,
+        opacity: 0.22,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.flashlightBeam.rotation.z = Math.PI / 2;
+    this.flashlightBeam.visible = false;
+    this.scene.add(this.flashlightBeam);
 
     // Dual Razia Siren Lights (inactive until Kacau / Razia Gabungan)
     this.sirenRed = new THREE.PointLight(0xef4444, 0, 24, 1.4);
@@ -386,6 +438,36 @@ export class PosRonda3DEngine {
     this.guardRig = buildPakSatpam(this.textures, !this.isSoftwareGl);
     this.guardRig.group.position.set(this.guardX, 0.02, this.guardZ);
     this.scene.add(this.guardRig.group);
+
+    // Co-host Bang Hansip seated beside Pos Satpam sipping coffee
+    this.hansipRig = buildBangHansip3D(this.textures, !this.isSoftwareGl);
+    this.hansipRig.group.position.set(-3.32, 0.12, 0.08);
+    this.hansipRig.group.rotation.y = 0.52;
+    this.scene.add(this.hansipRig.group);
+
+    // Friendly kampung guard dog beside the pos bench
+    this.dogRig = buildAnjingKampung3D(this.textures, !this.isSoftwareGl);
+    this.dogRig.group.position.set(-2.85, 0.04, 1.48);
+    this.dogRig.group.rotation.y = -0.35;
+    this.scene.add(this.dogRig.group);
+
+    // Rain ripple pool on wet asphalt road
+    const rippleGeo = new THREE.RingGeometry(0.08, 0.14, 18);
+    for (let i = 0; i < 8; i++) {
+      const rMat = new THREE.MeshBasicMaterial({
+        color: 0xdbeafe,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const rMesh = new THREE.Mesh(rippleGeo, rMat);
+      rMesh.rotation.x = -Math.PI / 2;
+      rMesh.position.set(0, 0.039, 2.0);
+      rMesh.visible = false;
+      this.scene.add(rMesh);
+      this.ripples.push({ mesh: rMesh, life: 0, maxLife: 0.65, active: false });
+    }
 
     // Flying coffee cup prop
     this.flyingCup = new THREE.Mesh(
@@ -484,6 +566,13 @@ export class PosRonda3DEngine {
     gZzz.textContent = 'Zzz…';
     el.appendChild(gZzz);
     this.guardZzzEl = gZzz;
+
+    const dBubble = document.createElement('div');
+    dBubble.className =
+      'pointer-events-none absolute top-0 left-0 hidden whitespace-nowrap rounded-lg border border-slate-900 bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-950 shadow-md will-change-transform';
+    dBubble.textContent = 'GUK! GUK!';
+    el.appendChild(dBubble);
+    this.dogBubbleEl = dBubble;
   }
 
   private buildWorld(): void {
@@ -1056,11 +1145,38 @@ export class PosRonda3DEngine {
     this.portalEnergy = snapshot.portalEnergy;
     this.nightMinutes = snapshot.nightMinutes;
     this.weatherMode = snapshot.weatherMode;
+    this.blackoutActive = snapshot.blackoutActive;
+    this.directorMode = snapshot.presets?.directorMode ?? true;
     this.raidEndsAt = snapshot.raidEndsAt;
     this.disturbanceEndsAt = snapshot.disturbanceEndsAt;
     this.guardSleepEndsAt = snapshot.guardSleepEndsAt;
     this.guardCoffeeEndsAt = snapshot.guardCoffeeEndsAt;
     this.spotlightEndsAt = snapshot.spotlightEndsAt;
+
+    this.vipUsernames.clear();
+    this.avatarMap.clear();
+    for (const entry of snapshot.leaderboard.slice(0, 3)) {
+      const key = entry.username.toLowerCase();
+      this.vipUsernames.add(key);
+      if (entry.avatarUrl) this.avatarMap.set(key, entry.avatarUrl);
+    }
+  }
+
+  public triggerSoundboardFeedback(effect: SoundboardEffect): void {
+    if (effect === 'kentongan') {
+      this.kentonganSwing = 1.25;
+      this.setGuardSpeech('TONG! TONG!', 1.8);
+    } else if (effect === 'peluit') {
+      this.guardAlertJump = 0.65;
+      this.setGuardSpeech('PRIIIT!!', 1.8);
+    } else if (effect === 'gonggong') {
+      this.dogBarkTimer = 2.6;
+    } else if (effect === 'guntur') {
+      this.lightningFlash = 1.0;
+      this.trauma = Math.min(1, this.trauma + 0.35);
+    } else if (effect === 'sirine') {
+      this.trauma = Math.min(1, this.trauma + 0.25);
+    }
   }
 
   public triggerMilestoneCelebration(milestone: number, triggerUser: string): void {
@@ -1114,6 +1230,13 @@ export class PosRonda3DEngine {
       s.active = false;
       s.mesh.visible = false;
     }
+    for (const rp of this.ripples) {
+      rp.active = false;
+      rp.mesh.visible = false;
+    }
+    this.dogBarkTimer = 0;
+    this.lightningFlash = 0;
+    this.blackoutActive = false;
   }
 
   public handleEvent(event: TikTokGameEvent): void {
@@ -1363,6 +1486,9 @@ export class PosRonda3DEngine {
     const ktp = ktpInfo || pickKtpInspection();
     const outfit = OUTFITS[this.residentSeq % OUTFITS.length];
     const rig = buildResident3D(outfit, this.textures, this.residentSeq, !this.isSoftwareGl);
+    const userKey = username.toLowerCase();
+    rig.umbrella.visible = this.weatherMode === 'rain';
+    rig.vipCrown.visible = this.vipUsernames.has(userKey);
     const startX = overrideX ?? 4.35 + (this.residentSeq % 3) * 0.4;
     const laneZ = 1.35 + (this.residentSeq % 3) * 0.48;
     rig.group.position.set(startX, 0.04, laneZ);
@@ -1372,11 +1498,24 @@ export class PosRonda3DEngine {
     const labelEl = document.createElement('div');
     labelEl.className =
       'pointer-events-none absolute top-0 left-0 flex flex-col items-center will-change-transform';
+    const nameRow = document.createElement('div');
+    nameRow.className =
+      'flex items-center gap-1 rounded bg-slate-950/82 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow';
+    const avatarUrl = this.avatarMap.get(userKey);
+    if (avatarUrl) {
+      const av = document.createElement('img');
+      av.src = avatarUrl;
+      av.alt = '';
+      av.className = 'h-3.5 w-3.5 shrink-0 rounded-full object-cover';
+      av.referrerPolicy = 'no-referrer';
+      av.onerror = () => av.remove();
+      nameRow.appendChild(av);
+    }
     const nameEl = document.createElement('span');
-    nameEl.className =
-      'max-w-[110px] truncate rounded bg-slate-950/82 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow';
-    nameEl.textContent = `@${username}`;
-    labelEl.appendChild(nameEl);
+    nameEl.className = 'max-w-[100px] truncate';
+    nameEl.textContent = this.vipUsernames.has(userKey) ? `👑 @${username}` : `@${username}`;
+    nameRow.appendChild(nameEl);
+    labelEl.appendChild(nameRow);
 
     const bubbleEl = document.createElement('div');
     bubbleEl.className =
@@ -1487,25 +1626,56 @@ export class PosRonda3DEngine {
     const isRaining = this.weatherMode === 'rain';
     const anyoneWaiting = this.residents.some((r) => r.phase === 'waiting');
 
-    // Dynamic Time-of-Day atmosphere interpolation (23:00 -> 03:00 mist -> 05:00 dawn)
+    // Dynamic Time-of-Day atmosphere interpolation + blackout dimming + lightning flash
     const pal = computeTimeOfDayPalette(this.nightMinutes);
-    this.skyUniforms.uZenith.value.setRGB(pal.zenith[0], pal.zenith[1], pal.zenith[2]);
-    this.skyUniforms.uMid.value.setRGB(pal.mid[0], pal.mid[1], pal.mid[2]);
-    this.skyUniforms.uHorizon.value.setRGB(pal.horizon[0], pal.horizon[1], pal.horizon[2]);
+    this.lightningFlash = Math.max(0, this.lightningFlash - dt * 2.8);
+    if (isRaining) {
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningFlash = 1.0;
+        this.lightningTimer = 10 + Math.random() * 8;
+        window.setTimeout(() => {
+          if (!this.disposed) soundEngine.playThunder();
+        }, 420);
+      }
+    }
+    const flashBoost = this.lightningFlash > 0.72 || (this.lightningFlash > 0.3 && this.lightningFlash < 0.44)
+      ? this.lightningFlash
+      : this.lightningFlash * 0.35;
+    const dimFactor = this.blackoutActive ? 0.16 : 1.0;
+
+    this.skyUniforms.uZenith.value.setRGB(
+      Math.min(1, pal.zenith[0] * (this.blackoutActive ? 0.45 : 1) + flashBoost * 0.52),
+      Math.min(1, pal.zenith[1] * (this.blackoutActive ? 0.45 : 1) + flashBoost * 0.58),
+      Math.min(1, pal.zenith[2] * (this.blackoutActive ? 0.5 : 1) + flashBoost * 0.7)
+    );
+    this.skyUniforms.uMid.value.setRGB(
+      Math.min(1, pal.mid[0] * (this.blackoutActive ? 0.4 : 1) + flashBoost * 0.45),
+      Math.min(1, pal.mid[1] * (this.blackoutActive ? 0.4 : 1) + flashBoost * 0.5),
+      Math.min(1, pal.mid[2] * (this.blackoutActive ? 0.45 : 1) + flashBoost * 0.65)
+    );
+    this.skyUniforms.uHorizon.value.setRGB(
+      Math.min(1, pal.horizon[0] * (this.blackoutActive ? 0.32 : 1) + flashBoost * 0.35),
+      Math.min(1, pal.horizon[1] * (this.blackoutActive ? 0.32 : 1) + flashBoost * 0.42),
+      Math.min(1, pal.horizon[2] * (this.blackoutActive ? 0.38 : 1) + flashBoost * 0.55)
+    );
     this.skyUniforms.uStarAlpha.value = isRaining ? pal.starAlpha * 0.25 : pal.starAlpha;
-    (this.moonSprite.material as THREE.SpriteMaterial).opacity = isRaining
-      ? pal.moonOpacity * 0.35
-      : pal.moonOpacity;
+    (this.moonSprite.material as THREE.SpriteMaterial).opacity =
+      (isRaining ? pal.moonOpacity * 0.35 : pal.moonOpacity) * (this.blackoutActive ? 0.5 : 1);
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.setHex(pal.fogHex);
+      this.scene.fog.color.setHex(this.blackoutActive ? 0x050811 : pal.fogHex);
       this.scene.fog.density = isRaining ? pal.fogDensity + 0.012 : pal.fogDensity;
     }
     this.hemiLight.color.setHex(pal.hemiSkyHex);
-    this.hemiLight.intensity = isRaining ? pal.hemiIntensity * 0.88 : pal.hemiIntensity;
+    this.hemiLight.intensity =
+      (isRaining ? pal.hemiIntensity * 0.88 : pal.hemiIntensity) * dimFactor + flashBoost * 1.4;
     this.moonKeyLight.color.setHex(pal.moonKeyHex);
-    this.moonKeyLight.intensity = isRaining ? pal.moonKeyIntensity * 0.65 : pal.moonKeyIntensity;
+    this.moonKeyLight.intensity =
+      (isRaining ? pal.moonKeyIntensity * 0.65 : pal.moonKeyIntensity) * dimFactor + flashBoost * 1.65;
+    this.alleyLight.intensity = this.blackoutActive ? 0 : 22;
+    this.streetLight.intensity = this.blackoutActive ? 0 : 14;
 
-    // Rain weather system & damp road reflection response
+    // Rain weather system, wet road reflections & puddle ripples
     this.rainLines.visible = isRaining;
     this.roadMat.roughness = isRaining ? 0.58 : 1.0;
     this.roadMat.metalness = isRaining ? 0.32 : 0.08;
@@ -1529,6 +1699,30 @@ export class PosRonda3DEngine {
         }
       }
       posAttr.needsUpdate = true;
+
+      this.rippleAccum += dt;
+      if (this.rippleAccum > 0.14) {
+        this.rippleAccum = 0;
+        const rp = this.ripples[this.rippleCursor];
+        this.rippleCursor = (this.rippleCursor + 1) % this.ripples.length;
+        rp.active = true;
+        rp.life = 0;
+        rp.mesh.position.set((Math.random() - 0.5) * 7.2, 0.039, 1.05 + Math.random() * 2.3);
+        rp.mesh.scale.setScalar(0.5);
+        rp.mesh.visible = true;
+      }
+    }
+    for (const rp of this.ripples) {
+      if (!rp.active) continue;
+      rp.life += dt;
+      if (rp.life >= rp.maxLife) {
+        rp.active = false;
+        rp.mesh.visible = false;
+        continue;
+      }
+      const prog = rp.life / rp.maxLife;
+      rp.mesh.scale.setScalar(0.5 + prog * 2.4);
+      (rp.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - prog) * 0.42;
     }
 
     // Milestone sweeping golden spotlight
@@ -1596,7 +1790,54 @@ export class PosRonda3DEngine {
     this.posRig.bulbPivot.rotation.z = Math.sin(this.elapsed * 1.6) * 0.09;
     this.posRig.kentonganPivot.rotation.z =
       Math.sin(this.elapsed * 22) * this.kentonganSwing * 0.45;
-    this.posLampLight.intensity = 15 + Math.sin(this.elapsed * 5.2) * 1.2;
+    this.posLampLight.intensity = this.blackoutActive ? 0.4 : 15 + Math.sin(this.elapsed * 5.2) * 1.2;
+
+    // Blackout flashlight sweep from Pak Satpam
+    if (this.blackoutActive) {
+      const waitRes = this.residents.find((r) => r.phase === 'waiting' || r.phase === 'approaching');
+      const sweepTargetX = waitRes ? waitRes.x : 1.6 + Math.sin(this.elapsed * 1.45) * 2.2;
+      const sweepTargetZ = waitRes ? waitRes.z : 1.9 + Math.cos(this.elapsed * 1.1) * 0.7;
+      this.flashlightSpot.position.set(this.guardX + 0.25, 1.22, this.guardZ + 0.25);
+      this.flashlightSpot.target.position.set(sweepTargetX, 0.55, sweepTargetZ);
+      this.flashlightSpot.intensity = 58;
+      this.flashlightBeam.visible = true;
+      const dx = sweepTargetX - (this.guardX + 0.25);
+      const dz = sweepTargetZ - (this.guardZ + 0.25);
+      const yaw = Math.atan2(dz, dx);
+      this.flashlightBeam.position.set(
+        this.guardX + 0.25 + Math.cos(yaw) * 2.95,
+        1.0,
+        this.guardZ + 0.25 + Math.sin(yaw) * 2.95
+      );
+      this.flashlightBeam.rotation.set(0, -yaw, Math.PI / 2);
+    } else {
+      this.flashlightSpot.intensity = THREE.MathUtils.damp(this.flashlightSpot.intensity, 0, 8, dt);
+      this.flashlightBeam.visible = false;
+    }
+
+    // Co-host Bang Hansip idle animation (gentle coffee sip & head nod)
+    this.hansipRig.armR.rotation.x = Math.sin(this.elapsed * 1.4) * 0.16;
+    this.hansipRig.head.rotation.y = Math.sin(this.elapsed * 0.75) * 0.22;
+    this.hansipRig.head.rotation.x = Math.sin(this.elapsed * 1.4) * 0.08;
+
+    // Anjing Kampung guard dog barking on maling / pocong / razia / soundboard
+    const threatActive =
+      isRaid ||
+      this.disturbance?.kind === 'maling' ||
+      this.disturbance?.kind === 'pocong' ||
+      this.dogBarkTimer > 0;
+    if (this.dogBarkTimer > 0) this.dogBarkTimer -= dt;
+    if (threatActive) {
+      this.dogRig.group.position.y = 0.04 + Math.abs(Math.sin(this.elapsed * 16)) * 0.14;
+      this.dogRig.tail.rotation.x = Math.sin(this.elapsed * 26) * 0.55;
+      this.dogRig.head.rotation.z = Math.sin(this.elapsed * 16) * 0.16;
+      this.dogRig.group.rotation.y = this.disturbance ? 0.1 : -0.1;
+    } else {
+      this.dogRig.group.position.y = 0.04;
+      this.dogRig.tail.rotation.x = Math.sin(this.elapsed * 4.5) * 0.28;
+      this.dogRig.head.rotation.z = 0;
+      this.dogRig.group.rotation.y = -0.35;
+    }
 
     // Siren Lights during Razia Gabungan
     if (isRaid) {
@@ -1733,6 +1974,7 @@ export class PosRonda3DEngine {
           this.scene.remove(r.rig.group);
           r.labelEl.remove();
           r.bubbleEl.remove();
+          r.ktpEl.remove();
         }
         continue;
       }
@@ -1787,6 +2029,8 @@ export class PosRonda3DEngine {
       r.rig.legR.rotation.x = -wSwing;
       r.rig.armL.rotation.x = -wSwing * 0.7;
       r.rig.armR.rotation.x = wSwing * 0.7;
+      r.rig.umbrella.visible = isRaining;
+      r.rig.vipCrown.visible = this.vipUsernames.has(r.username.toLowerCase());
       r.rig.group.position.set(
         r.x,
         0.04 + (r.phase === 'waiting' ? 0 : Math.abs(Math.sin(r.walkDist * 4.2)) * 0.08),
@@ -1922,9 +2166,39 @@ export class PosRonda3DEngine {
       p.mesh.scale.setScalar(Math.max(0.05, 1 - p.life / p.maxLife));
     }
 
-    // Gentle living camera sway + interactive drag peek + decaying trauma shake
+    // Gentle living camera sway + Director Mode auto-focus + interactive drag peek + trauma shake
     this.camPeekX = THREE.MathUtils.damp(this.camPeekX, this.targetPeekX, 5, dt);
     this.camPeekY = THREE.MathUtils.damp(this.camPeekY, this.targetPeekY, 5, dt);
+
+    let goalTargetX = this.baseCamTarget.x;
+    let goalTargetY = this.baseCamTarget.y;
+    let goalZoom = 0;
+    if (this.directorMode && !this.isDragging) {
+      if (isRaid) {
+        goalTargetX = 0.0;
+        goalTargetY = 2.65;
+        goalZoom = -0.9;
+      } else if (this.disturbance) {
+        goalTargetX = THREE.MathUtils.clamp(this.disturbance.x * 0.28, -1.2, 1.2);
+        goalTargetY = 2.55;
+        goalZoom = -0.65;
+      } else if (isSpotlight) {
+        goalTargetX = -0.15;
+        goalTargetY = 2.6;
+        goalZoom = -0.75;
+      } else {
+        const waiting = this.residents.find((r) => r.phase === 'waiting');
+        if (waiting) {
+          goalTargetX = THREE.MathUtils.clamp((waiting.x + this.guardX) * 0.18, -0.8, 0.8);
+          goalTargetY = 2.62;
+          goalZoom = -0.5;
+        }
+      }
+    }
+    this.camFocusX = THREE.MathUtils.damp(this.camFocusX, goalTargetX, 2.2, dt);
+    this.camFocusY = THREE.MathUtils.damp(this.camFocusY, goalTargetY, 2.2, dt);
+    this.camFocusZoom = THREE.MathUtils.damp(this.camFocusZoom, goalZoom, 2.2, dt);
+
     const swayX = Math.sin(this.elapsed * 0.42) * 0.28;
     const swayY = Math.cos(this.elapsed * 0.32) * 0.1;
     const shakeAmt = this.trauma * this.trauma * 0.26;
@@ -1932,11 +2206,11 @@ export class PosRonda3DEngine {
     const shakeY = (Math.random() - 0.5) * shakeAmt;
 
     this.camera.position.set(
-      this.baseCamPos.x + swayX + this.camPeekX + shakeX,
+      this.baseCamPos.x + swayX + this.camPeekX + shakeX + (this.camFocusX - this.baseCamTarget.x) * 0.45,
       this.baseCamPos.y + swayY + this.camPeekY + shakeY,
-      this.baseCamPos.z + (isRaid ? -0.55 : 0)
+      this.baseCamPos.z + this.camFocusZoom
     );
-    this.camera.lookAt(this.baseCamTarget.x + this.camPeekX * 0.18, this.baseCamTarget.y, this.baseCamTarget.z);
+    this.camera.lookAt(this.camFocusX + this.camPeekX * 0.18, this.camFocusY, this.camFocusZ);
   }
 
   private projectToScreen(x: number, y: number, z: number, out: { sx: number; sy: number; ok: boolean }): void {
@@ -1952,11 +2226,17 @@ export class PosRonda3DEngine {
     out.ok = true;
   }
 
+  private estimateBubbleWidth(text: string): number {
+    return Math.min(180, Math.max(76, Math.round(text.length * 6.4 + 22)));
+  }
+
   private updateProjectedLabels(): void {
     if (!this.overlayContainer) return;
     const pt = { sx: 0, sy: 0, ok: false };
+    const containerW = this.container.clientWidth || 400;
+    const stackItems: BubbleStackItem[] = [];
 
-    // Pak Satpam labels
+    // Pak Satpam name label + Zzz
     this.projectToScreen(this.guardX, -0.02, this.guardZ + 0.1, pt);
     if (this.guardLabelEl) {
       this.guardLabelEl.style.transform = pt.ok
@@ -1965,30 +2245,65 @@ export class PosRonda3DEngine {
     }
 
     this.projectToScreen(this.guardX, 2.38, this.guardZ, pt);
+    const guardAnchor = { ...pt };
     if (this.guardBubbleEl) {
       if (this.guardSpeech && pt.ok) {
+        const bx = Math.max(82, Math.min(containerW - 82, pt.sx));
+        stackItems.push({
+          id: 'guard',
+          x: bx,
+          y: pt.sy,
+          width: this.estimateBubbleWidth(this.guardSpeech),
+          height: 26,
+          priority: 3,
+        });
         this.guardBubbleEl.classList.remove('hidden');
         this.guardBubbleEl.textContent = this.guardSpeech;
-        this.guardBubbleEl.style.transform = `translate3d(${pt.sx.toFixed(1)}px, ${pt.sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        this.guardBubbleEl.dataset.bx = String(bx);
       } else {
         this.guardBubbleEl.classList.add('hidden');
       }
     }
 
     if (this.guardZzzEl) {
-      if (this.guardMood === 'sleep' && pt.ok) {
+      if (this.guardMood === 'sleep' && guardAnchor.ok) {
         const floatY = Math.sin(this.elapsed * 3.2) * 8;
         this.guardZzzEl.classList.remove('hidden');
-        this.guardZzzEl.style.transform = `translate3d(${(pt.sx + 20).toFixed(1)}px, ${(pt.sy - 14 + floatY).toFixed(1)}px, 0)`;
+        this.guardZzzEl.style.transform = `translate3d(${(guardAnchor.sx + 20).toFixed(1)}px, ${(guardAnchor.sy - 14 + floatY).toFixed(1)}px, 0)`;
       } else {
         this.guardZzzEl.classList.add('hidden');
       }
     }
 
-    // Resident labels
-    const containerW = this.container.clientWidth || 400;
+    // Anjing Kampung bark bubble
+    const dogThreat =
+      Date.now() < this.raidEndsAt ||
+      this.disturbance?.kind === 'maling' ||
+      this.disturbance?.kind === 'pocong' ||
+      this.dogBarkTimer > 0;
+    if (this.dogBubbleEl) {
+      this.projectToScreen(-2.85, 1.08, 1.48, pt);
+      if (dogThreat && pt.ok) {
+        const bx = Math.max(66, Math.min(containerW - 66, pt.sx));
+        stackItems.push({
+          id: 'dog',
+          x: bx,
+          y: pt.sy,
+          width: 78,
+          height: 22,
+          priority: 1,
+        });
+        this.dogBubbleEl.classList.remove('hidden');
+        this.dogBubbleEl.dataset.bx = String(bx);
+      } else {
+        this.dogBubbleEl.classList.add('hidden');
+      }
+    }
+
+    // Resident labels & queued speech bubbles
+    const residentBubblePos = new Map<string, number>();
     for (const r of this.residents) {
-      this.projectToScreen(r.x, 1.85, r.z, pt);
+      this.projectToScreen(r.x, r.rig.vipCrown.visible ? 2.15 : 1.85, r.z, pt);
       if (pt.ok) {
         const clampedX = Math.max(54, Math.min(containerW - 54, pt.sx));
         const clampedBubbleX = Math.max(84, Math.min(containerW - 84, pt.sx));
@@ -2003,7 +2318,15 @@ export class PosRonda3DEngine {
                 ? 'bg-amber-100 text-amber-900'
                 : 'bg-white text-slate-900'
           }`;
-          r.bubbleEl.style.transform = `translate3d(${clampedBubbleX.toFixed(1)}px, ${(pt.sy - 24).toFixed(1)}px, 0) translate(-50%, -100%)`;
+          residentBubblePos.set(r.id, clampedBubbleX);
+          stackItems.push({
+            id: r.id,
+            x: clampedBubbleX,
+            y: pt.sy - 24,
+            width: this.estimateBubbleWidth(r.speech),
+            height: 24,
+            priority: r.phase === 'waiting' ? 2 : 1,
+          });
         } else {
           r.bubbleEl.classList.add('hidden');
         }
@@ -2020,14 +2343,45 @@ export class PosRonda3DEngine {
       }
     }
 
-    // Disturbance floating bubble
+    // Disturbance floating bubble (highest priority so jokes stay crisp)
+    let distBx = 0;
     if (this.disturbance) {
       const d = this.disturbance;
       this.projectToScreen(d.x, d.kind === 'nasgor' ? 2.65 : d.kind === 'brong' ? 2.25 : 2.15, d.z, pt);
-      const clampedDistX = Math.max(78, Math.min(containerW - 78, pt.sx));
-      d.bubbleEl.style.transform = pt.ok
-        ? `translate3d(${clampedDistX.toFixed(1)}px, ${pt.sy.toFixed(1)}px, 0) translate(-50%, -100%)`
-        : 'translate3d(-999px,-999px,0)';
+      if (pt.ok) {
+        distBx = Math.max(78, Math.min(containerW - 78, pt.sx));
+        stackItems.push({
+          id: 'disturbance',
+          x: distBx,
+          y: pt.sy,
+          width: this.estimateBubbleWidth(d.bubbleEl.textContent || d.text),
+          height: 26,
+          priority: 4,
+        });
+      } else {
+        d.bubbleEl.style.transform = 'translate3d(-999px,-999px,0)';
+      }
+    }
+
+    // Apply non-overlapping Y offsets from pure layout helper
+    const resolvedY = resolveBubbleStacks(stackItems, 6, 128);
+
+    if (this.guardBubbleEl && resolvedY.has('guard')) {
+      const bx = Number(this.guardBubbleEl.dataset.bx || 0);
+      this.guardBubbleEl.style.transform = `translate3d(${bx.toFixed(1)}px, ${resolvedY.get('guard')!.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
+    if (this.dogBubbleEl && resolvedY.has('dog')) {
+      const bx = Number(this.dogBubbleEl.dataset.bx || 0);
+      this.dogBubbleEl.style.transform = `translate3d(${bx.toFixed(1)}px, ${resolvedY.get('dog')!.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
+    for (const r of this.residents) {
+      if (resolvedY.has(r.id)) {
+        const bx = residentBubblePos.get(r.id) ?? 0;
+        r.bubbleEl.style.transform = `translate3d(${bx.toFixed(1)}px, ${resolvedY.get(r.id)!.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+    if (this.disturbance && resolvedY.has('disturbance')) {
+      this.disturbance.bubbleEl.style.transform = `translate3d(${distBx.toFixed(1)}px, ${resolvedY.get('disturbance')!.toFixed(1)}px, 0) translate(-50%, -100%)`;
     }
   }
 }

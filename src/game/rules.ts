@@ -2,11 +2,129 @@ import type {
   DisturbanceType,
   GiftTier,
   KtpInspection,
+  LivePoll,
+  LivePresets,
   SecurityStatus,
   SmallGiftEffect,
   SultanEntry,
   TikTokGameEvent,
 } from './types';
+
+export const DEFAULT_LIVE_PRESETS: LivePresets = {
+  clockSpeed: 1,
+  milestoneStep: 50,
+  defaultWeather: 'clear',
+  profanityFilter: true,
+  directorMode: true,
+};
+
+const PROFANITY_LIST = [
+  'anjing',
+  'anjir',
+  'babi',
+  'bangsat',
+  'kontol',
+  'memek',
+  'ngentot',
+  'jembut',
+  'pepek',
+  'tolol',
+  'goblok',
+  'bajingan',
+  'asu',
+  'kampret',
+  'pantek',
+  'jancok',
+  'jancuk',
+  'puki',
+  'tai',
+] as const;
+
+const PROFANITY_REGEX = new RegExp(`\\b(${PROFANITY_LIST.join('|')})\\b`, 'gi');
+
+export function censorProfanity(raw: string): string {
+  return raw.replace(PROFANITY_REGEX, (match) => `${match[0]}${'*'.repeat(Math.max(2, match.length - 1))}`);
+}
+
+export function parsePollVote(comment: string): 'A' | 'B' | null {
+  const norm = comment.trim().toLowerCase();
+  if (!norm) return null;
+  if (/^(#?1|!1|opsi\s*1|pilih\s*1|boleh|masuk|izinkan)\b/.test(norm)) return 'A';
+  if (/^(#?2|!2|opsi\s*2|pilih\s*2|tolak|pulang|usir)\b/.test(norm)) return 'B';
+  return null;
+}
+
+export function createPoll(
+  question: string,
+  optionA: string,
+  optionB: string,
+  now = Date.now(),
+  durationMs = 25_000
+): LivePoll {
+  return {
+    id: `poll-${now}`,
+    question: question.trim().slice(0, 72) || 'Warga boleh masuk?',
+    optionA: optionA.trim().slice(0, 26) || 'Boleh Masuk',
+    optionB: optionB.trim().slice(0, 26) || 'Suruh Pulang',
+    votesA: 0,
+    votesB: 0,
+    endsAt: now + Math.max(5000, durationMs),
+    resolved: false,
+  };
+}
+
+export function resolvePollWinner(poll: LivePoll): 'A' | 'B' | 'tie' {
+  if (poll.votesA > poll.votesB) return 'A';
+  if (poll.votesB > poll.votesA) return 'B';
+  return 'tie';
+}
+
+export interface BubbleStackItem {
+  id: string;
+  x: number; // center X in px
+  y: number; // bottom anchor Y in px (rendered with translate(-50%, -100%))
+  width: number;
+  height: number;
+  priority: number; // higher keeps its natural anchor; lower shifts upward
+}
+
+/**
+ * Pure anti-overlap layout helper for projected screen-space speech bubbles.
+ * Shifts colliding lower-priority bubbles upward cleanly so dialog remains readable.
+ */
+export function resolveBubbleStacks(
+  items: BubbleStackItem[],
+  gapPx = 6,
+  minTopPx = 128
+): Map<string, number> {
+  const placed: Array<{ x: number; y: number; width: number; height: number }> = [];
+  const result = new Map<string, number>();
+
+  const ordered = [...items].sort((a, b) => b.priority - a.priority || b.y - a.y);
+
+  for (const item of ordered) {
+    let adjustedY = item.y;
+    const halfW = item.width * 0.5;
+    for (let pass = 0; pass < 6; pass++) {
+      let collided = false;
+      for (const p of placed) {
+        const horizOverlap = Math.abs(item.x - p.x) < halfW + p.width * 0.5 + 4;
+        const pTop = p.y - p.height;
+        const myTop = adjustedY - item.height;
+        const vertOverlap = adjustedY > pTop - gapPx && myTop < p.y + gapPx;
+        if (horizOverlap && vertOverlap) {
+          adjustedY = pTop - gapPx;
+          collided = true;
+        }
+      }
+      if (!collided) break;
+    }
+    adjustedY = Math.max(minTopPx, adjustedY);
+    placed.push({ x: item.x, y: adjustedY, width: item.width, height: item.height });
+    result.set(item.id, adjustedY);
+  }
+  return result;
+}
 
 export const SPAWN_KEYWORDS = [
   'assalamualaikum',
@@ -270,7 +388,8 @@ export function updateLeaderboard(
   nickname: string,
   coins: number,
   giftName: string,
-  limit = 3
+  limit = 3,
+  avatarUrl?: string
 ): SultanEntry[] {
   const cleanUser = username.trim() || 'warga_misterius';
   const cleanCoins = Math.max(0, Math.floor(coins));
@@ -287,12 +406,14 @@ export function updateLeaderboard(
     existing.coins += cleanCoins;
     existing.nickname = nickname || existing.nickname;
     existing.lastGift = giftName || existing.lastGift;
+    if (avatarUrl) existing.avatarUrl = avatarUrl;
   } else {
     map.set(key, {
       username: cleanUser,
       nickname: nickname || cleanUser,
       coins: cleanCoins,
       lastGift: giftName || 'Gift',
+      avatarUrl,
     });
   }
 
@@ -347,6 +468,11 @@ export function normalizeIncomingTikFinityPayload(
     .replace(/^@/, '')
     .slice(0, 24);
   const nickname = String(data.nickname || data.displayName || username).slice(0, 24);
+  const rawAvatar = data.profilePictureUrl || data.avatarUrl || data.avatar;
+  const avatarUrl =
+    typeof rawAvatar === 'string' && /^https?:\/\//i.test(rawAvatar)
+      ? rawAvatar.slice(0, 320)
+      : undefined;
   const eventId = String(
     data.msgId || data.eventId || raw.id || `${source}-${now}-${Math.floor(rng() * 1e6)}`
   );
@@ -367,6 +493,7 @@ export function normalizeIncomingTikFinityPayload(
       comment,
       shouldSpawnResident: shouldSpawn,
       ktp: shouldSpawn ? pickKtpInspection(rng) : undefined,
+      avatarUrl,
     };
   }
 
@@ -380,6 +507,7 @@ export function normalizeIncomingTikFinityPayload(
       username,
       nickname,
       likes: Number.isFinite(likes) ? likes : 5,
+      avatarUrl,
     };
   }
 
@@ -416,6 +544,7 @@ export function normalizeIncomingTikFinityPayload(
       tier,
       smallEffect: tier === 'small' ? pickSmallGiftEffect(rng) : undefined,
       disturbance: tier === 'medium' ? pickRandomDisturbance(rng) : undefined,
+      avatarUrl,
     };
   }
 

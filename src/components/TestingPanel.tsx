@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   BellRing,
   CloudRain,
   Coffee,
@@ -10,11 +11,15 @@ import {
   Moon,
   Plug,
   RotateCcw,
+  SkipForward,
   Sparkles,
   Square,
+  Sunrise,
   Unplug,
   Volume2,
   VolumeX,
+  Zap,
+  ZapOff,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { TtsStatusSnapshot } from '../game/tts';
@@ -23,8 +28,11 @@ import type {
   ClientSimulatePayload,
   DisturbanceType,
   EventFeedItem,
+  LivePoll,
+  LivePresets,
   NightRecords,
   SmallGiftEffect,
+  SoundboardEffect,
   WeatherMode,
 } from '../game/types';
 
@@ -38,6 +46,11 @@ interface TestingPanelProps {
   weatherMode: WeatherMode;
   onToggleWeather: () => void;
   onSetTime: (nightMinutes: number) => void;
+  blackoutActive: boolean;
+  activePoll: LivePoll | null;
+  presets: LivePresets;
+  onUpdatePresets: (partial: Partial<LivePresets>) => void;
+  onSoundboard: (effect: SoundboardEffect) => void;
   obsMode: boolean;
   onToggleObsMode: () => void;
   ttsState: TtsStatusSnapshot;
@@ -46,6 +59,7 @@ interface TestingPanelProps {
   onTestTts: (voice: TtsVoice) => void;
   onSpeakManual: (text: string, voice: TtsVoice) => boolean;
   onStopTts: () => void;
+  onSkipTts: () => void;
   wsConnected: boolean;
   tikfinityConnected: boolean;
   tikfinityReconnecting: boolean;
@@ -67,6 +81,11 @@ export function TestingPanel({
   weatherMode,
   onToggleWeather,
   onSetTime,
+  blackoutActive,
+  activePoll,
+  presets,
+  onUpdatePresets,
+  onSoundboard,
   obsMode,
   onToggleObsMode,
   ttsState,
@@ -75,6 +94,7 @@ export function TestingPanel({
   onTestTts,
   onSpeakManual,
   onStopTts,
+  onSkipTts,
   wsConnected,
   tikfinityConnected,
   tikfinityReconnecting,
@@ -85,12 +105,16 @@ export function TestingPanel({
   onConnectTikFinity,
   onDisconnectTikFinity,
 }: TestingPanelProps) {
+  const [activeTab, setActiveTab] = useState<'aksi' | 'live'>('aksi');
   const [customUser, setCustomUser] = useState('');
   const [customComment, setCustomComment] = useState('');
   const [smallMode, setSmallMode] = useState<SmallGiftEffect>('sleep');
   const [disturbMode, setDisturbMode] = useState<DisturbanceType | 'random'>('random');
   const [ttsVoice, setTtsVoice] = useState<TtsVoice>('Charon');
   const [manualSpeech, setManualSpeech] = useState('');
+  const [pollQuestion, setPollQuestion] = useState('Warga ini boleh masuk?');
+  const [pollOptA, setPollOptA] = useState('Boleh Masuk');
+  const [pollOptB, setPollOptB] = useState('Suruh Pulang');
   const [bridgeInput, setBridgeInput] = useState(tikfinityUrl);
   const [bridgeMessage, setBridgeMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -137,7 +161,7 @@ export function TestingPanel({
   return (
     <aside
       aria-label="Panel Kontrol Testing"
-      className="ronda-scroll flex h-full max-h-[840px] w-full flex-col gap-2 overflow-y-auto rounded-2xl border border-amber-200/16 bg-[#131b2b]/95 p-3 text-slate-100 shadow-2xl lg:w-[360px]"
+      className="ronda-scroll flex h-full max-h-[840px] w-full flex-col gap-1.5 overflow-y-auto rounded-2xl border border-amber-200/16 bg-[#131b2b]/95 p-2.5 text-slate-100 shadow-2xl lg:w-[360px]"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
@@ -189,50 +213,78 @@ export function TestingPanel({
         </div>
       </div>
 
-      {/* Weather & Time-of-Day quick controls */}
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/60 px-2.5 py-1.5">
+      {/* 2-Tab switcher keeping panel compact inside 1440x900 */}
+      <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-slate-900/75 p-1">
         <button
           type="button"
-          onClick={onToggleWeather}
-          aria-pressed={weatherMode === 'rain'}
-          title="Ubah cuaca [R]"
-          className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-            weatherMode === 'rain'
-              ? 'border-sky-400/50 bg-sky-900/75 text-sky-100'
-              : 'border-amber-200/25 bg-slate-800/85 text-amber-100 hover:bg-slate-700'
+          onClick={() => setActiveTab('aksi')}
+          className={`cursor-pointer rounded-lg py-1 text-[11.5px] font-semibold transition-colors ${
+            activeTab === 'aksi'
+              ? 'bg-amber-400 text-slate-950'
+              : 'text-slate-300 hover:bg-white/5 hover:text-white'
           }`}
         >
-          {weatherMode === 'rain' ? (
-            <>
-              <CloudRain className="h-3.5 w-3.5 text-sky-300" />
-              <span>Hujan [R]</span>
-            </>
-          ) : (
-            <>
-              <Moon className="h-3.5 w-3.5 text-amber-200" />
-              <span>Cerah [R]</span>
-            </>
-          )}
+          Aksi & TTS
         </button>
-        <div className="flex items-center gap-1">
-          {(
-            [
-              [23 * 60, '23:00'],
-              [2 * 60 + 30, '02:30'],
-              [4 * 60 + 40, '04:40'],
-            ] as const
-          ).map(([mins, label]) => (
-            <button
-              key={mins}
-              type="button"
-              onClick={() => onSetTime(mins)}
-              className="cursor-pointer rounded-md border border-white/10 bg-slate-800/80 px-2 py-1 font-mono-num text-[10.5px] font-medium text-slate-200 transition-colors hover:border-amber-300/40 hover:text-amber-100"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={() => setActiveTab('live')}
+          className={`cursor-pointer rounded-lg py-1 text-[11.5px] font-semibold transition-colors ${
+            activeTab === 'live'
+              ? 'bg-amber-400 text-slate-950'
+              : 'text-slate-300 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          Live & Sound
+        </button>
       </div>
+
+      {activeTab === 'aksi' ? (
+        <>
+          {/* Weather & Time-of-Day quick controls */}
+          <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/10 bg-slate-900/60 px-2 py-1.5">
+            <button
+              type="button"
+              onClick={onToggleWeather}
+              aria-pressed={weatherMode === 'rain'}
+              title="Ubah cuaca [R]"
+              className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                weatherMode === 'rain'
+                  ? 'border-sky-400/50 bg-sky-900/75 text-sky-100'
+                  : 'border-amber-200/25 bg-slate-800/85 text-amber-100 hover:bg-slate-700'
+              }`}
+            >
+              {weatherMode === 'rain' ? (
+                <>
+                  <CloudRain className="h-3.5 w-3.5 text-sky-300" />
+                  <span>Hujan [R]</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-amber-200" />
+                  <span>Cerah [R]</span>
+                </>
+              )}
+            </button>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  [23 * 60, '23:00'],
+                  [2 * 60 + 30, '02:30'],
+                  [4 * 60 + 40, '04:40'],
+                ] as const
+              ).map(([mins, label]) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => onSetTime(mins)}
+                  className="cursor-pointer rounded-md border border-white/10 bg-slate-800/80 px-1.5 py-1 font-mono-num text-[10px] font-medium text-slate-200 transition-colors hover:border-amber-300/40 hover:text-amber-100"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
 
       {/* Custom viewer input */}
       <div className="grid grid-cols-2 gap-2">
@@ -389,19 +441,44 @@ export function TestingPanel({
           </button>
         </div>
 
-      {/* Large Gift */}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => trigger({ action: 'gift_large', username: customUser || undefined })}
-          className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-rose-400/50 bg-rose-700/80 px-3 py-1.5 text-left text-[13px] font-bold whitespace-nowrap text-white shadow-md transition-colors hover:bg-rose-600 disabled:opacity-60"
-        >
-          <span className="flex items-center gap-2 truncate">
-            <BellRing className="h-4 w-4 shrink-0 text-amber-200" />
-            <span>Simulasi Gift Besar (Razia)</span>
-          </span>
-          <span className="font-mono-num shrink-0 text-[11px] text-rose-100">500</span>
-        </button>
+        {/* Large Gift + Blackout toggle */}
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => trigger({ action: 'gift_large', username: customUser || undefined })}
+            className="col-span-2 flex cursor-pointer items-center justify-between gap-1.5 rounded-xl border border-rose-400/50 bg-rose-700/80 px-2.5 py-1.5 text-left text-[12.5px] font-bold whitespace-nowrap text-white shadow-md transition-colors hover:bg-rose-600 disabled:opacity-60"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <BellRing className="h-4 w-4 shrink-0 text-amber-200" />
+              <span>Razia Gabungan</span>
+            </span>
+            <span className="font-mono-num shrink-0 text-[10.5px] text-rose-100">500</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={blackoutActive}
+            onClick={() => trigger({ action: 'blackout', blackout: !blackoutActive })}
+            className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors disabled:opacity-60 ${
+              blackoutActive
+                ? 'border-amber-300/70 bg-amber-500 text-slate-950 hover:bg-amber-400'
+                : 'border-slate-500/40 bg-slate-800/90 text-amber-200 hover:bg-slate-700'
+            }`}
+          >
+            {blackoutActive ? (
+              <>
+                <Zap className="h-3.5 w-3.5" />
+                <span>Nyala</span>
+              </>
+            ) : (
+              <>
+                <ZapOff className="h-3.5 w-3.5" />
+                <span>Padam</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* TTS Narrator Controls */}
@@ -464,15 +541,26 @@ export function TestingPanel({
           </select>
 
           {ttsState.status === 'speaking' || ttsState.status === 'loading' ? (
-            <button
-              type="button"
-              onClick={onStopTts}
-              aria-label="Hentikan suara TTS"
-              className="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-950/75 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/80"
-            >
-              <Square className="h-3 w-3" />
-              <span>Stop</span>
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={onSkipTts}
+                aria-label="Lewati suara TTS saat ini"
+                title="Skip kalimat saat ini"
+                className="flex cursor-pointer items-center justify-center rounded-lg border border-amber-300/35 bg-amber-500/20 p-1 text-amber-200 hover:bg-amber-500/35"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onStopTts}
+                aria-label="Hentikan suara TTS"
+                className="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-950/75 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/80"
+              >
+                <Square className="h-3 w-3" />
+                <span>Stop</span>
+              </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -635,6 +723,217 @@ export function TestingPanel({
           ))}
         </ul>
       </div>
+        </>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+          {/* Instant Streamer Soundboard */}
+          <div className="rounded-xl border border-amber-300/20 bg-slate-900/65 p-2.5">
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-amber-200 uppercase">
+              <Volume2 className="h-3.5 w-3.5" />
+              <span>Soundboard Instan</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['kentongan', 'Kentongan'],
+                  ['peluit', 'Peluit'],
+                  ['tawa', 'Tawa'],
+                  ['sirine', 'Sirine'],
+                  ['gonggong', 'Anjing'],
+                  ['guntur', 'Guntur'],
+                ] as const
+              ).map(([effect, label]) => (
+                <button
+                  key={effect}
+                  type="button"
+                  onClick={() => onSoundboard(effect)}
+                  className="cursor-pointer rounded-lg border border-white/12 bg-slate-800/90 px-2 py-2 text-[11px] font-semibold text-amber-100 transition-colors hover:border-amber-300/45 hover:bg-amber-500/20"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Live Chat Polling */}
+          <div className="rounded-xl border border-sky-300/25 bg-sky-950/25 p-2.5">
+            <div className="mb-2 flex items-center justify-between text-[11px] font-bold tracking-wider text-sky-200 uppercase">
+              <span className="flex items-center gap-1.5">
+                <BarChart3 className="h-3.5 w-3.5" />
+                Voting Live Chat
+              </span>
+              {activePoll && !activePoll.resolved && (
+                <span className="font-mono-num text-[10px] text-emerald-300">AKTIF</span>
+              )}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <input
+                type="text"
+                value={pollQuestion}
+                onChange={(e) => setPollQuestion(e.target.value)}
+                aria-label="Pertanyaan polling"
+                placeholder="Pertanyaan polling..."
+                className="rounded-lg border border-white/12 bg-slate-900/90 px-2 py-1 text-[11px] text-white focus:border-sky-400 focus:outline-none"
+              />
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="text"
+                  value={pollOptA}
+                  onChange={(e) => setPollOptA(e.target.value)}
+                  aria-label="Opsi 1"
+                  className="rounded-lg border border-white/12 bg-slate-900/90 px-2 py-1 text-[11px] text-emerald-100 focus:border-emerald-400 focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={pollOptB}
+                  onChange={(e) => setPollOptB(e.target.value)}
+                  aria-label="Opsi 2"
+                  className="rounded-lg border border-white/12 bg-slate-900/90 px-2 py-1 text-[11px] text-rose-100 focus:border-rose-400 focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    trigger({
+                      action: 'poll_start',
+                      pollQuestion,
+                      pollOptionA: pollOptA,
+                      pollOptionB: pollOptB,
+                    })
+                  }
+                  className="cursor-pointer rounded-lg border border-sky-400/40 bg-sky-600/30 py-1.5 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/40"
+                >
+                  Mulai Polling
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !activePoll || Boolean(activePoll.resolved)}
+                  onClick={() => trigger({ action: 'poll_end' })}
+                  className="cursor-pointer rounded-lg border border-amber-300/35 bg-amber-500/20 py-1.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
+                >
+                  Akhiri Voting
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy || !activePoll || Boolean(activePoll.resolved)}
+                  onClick={() => trigger({ action: 'poll_vote', vote: 'A' })}
+                  className="cursor-pointer rounded-lg bg-emerald-900/60 py-1 text-[10.5px] font-semibold text-emerald-100 hover:bg-emerald-800/75 disabled:opacity-40"
+                >
+                  +1 Opsi A
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !activePoll || Boolean(activePoll.resolved)}
+                  onClick={() => trigger({ action: 'poll_vote', vote: 'B' })}
+                  className="cursor-pointer rounded-lg bg-rose-900/60 py-1 text-[10.5px] font-semibold text-rose-100 hover:bg-rose-800/75 disabled:opacity-40"
+                >
+                  +1 Opsi B
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Shift Subuh report preview */}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => trigger({ action: 'dawn_report' })}
+            className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/35 bg-amber-950/45 py-2 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-900/55"
+          >
+            <Sunrise className="h-4 w-4 text-amber-300" />
+            <span>Lihat Rekap Subuh (05:00)</span>
+          </button>
+
+          {/* Persistent Live Presets */}
+          <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-slate-900/65 p-2.5 text-[11px]">
+            <div className="font-bold tracking-wider text-slate-300 uppercase">Preset Live</div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-300">Kecepatan Jam</span>
+              <div className="flex gap-1">
+                {([1, 2, 4] as const).map((spd) => (
+                  <button
+                    key={spd}
+                    type="button"
+                    onClick={() => onUpdatePresets({ clockSpeed: spd })}
+                    className={`cursor-pointer rounded px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${
+                      presets.clockSpeed === spd
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-300">Target Like</span>
+              <div className="flex gap-1">
+                {([25, 50, 100] as const).map((step) => (
+                  <button
+                    key={step}
+                    type="button"
+                    onClick={() => onUpdatePresets({ milestoneStep: step })}
+                    className={`cursor-pointer rounded px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${
+                      presets.milestoneStep === step
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {step}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-300">Cuaca Awal</span>
+              <div className="flex gap-1">
+                {(
+                  [
+                    ['clear', 'Cerah'],
+                    ['rain', 'Hujan'],
+                  ] as const
+                ).map(([w, label]) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => onUpdatePresets({ defaultWeather: w })}
+                    className={`cursor-pointer rounded px-2 py-0.5 text-[10.5px] font-semibold ${
+                      presets.defaultWeather === w
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="flex cursor-pointer items-center justify-between">
+              <span className="text-slate-300">Filter Kata Kasar TTS</span>
+              <input
+                type="checkbox"
+                checked={presets.profanityFilter}
+                onChange={(e) => onUpdatePresets({ profanityFilter: e.target.checked })}
+                className="h-4 w-4 cursor-pointer accent-emerald-400"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between">
+              <span className="text-slate-300">Kamera Sinematik (Auto)</span>
+              <input
+                type="checkbox"
+                checked={presets.directorMode}
+                onChange={(e) => onUpdatePresets({ directorMode: e.target.checked })}
+                className="h-4 w-4 cursor-pointer accent-sky-400"
+              />
+            </label>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

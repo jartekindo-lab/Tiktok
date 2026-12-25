@@ -1,4 +1,5 @@
 // Synthesized Web Audio API sound effects for Pos Ronda Malam (no external MP3 files required)
+import type { SoundboardEffect } from './types';
 
 class RondaSoundEngine {
   private ctx: AudioContext | null = null;
@@ -591,6 +592,154 @@ class RondaSoundEngine {
       osc.start(t);
       osc.stop(t + 0.52);
     });
+  }
+
+  // Rolling distant thunder after lightning flash
+  playThunder(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.createNoiseBuffer(ctx, 2.2);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(280, now);
+    filter.frequency.exponentialRampToValueAtTime(75, now + 1.8);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 2.05);
+  }
+
+  // Trilled security guard whistle ("priiit!")
+  playWhistle(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2750, now);
+    lfo.frequency.setValueAtTime(34, now);
+    lfoGain.gain.setValueAtTime(240, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.04);
+    gain.gain.setValueAtTime(0.11, now + 0.42);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    lfo.start(now);
+    osc.start(now);
+    lfo.stop(now + 0.58);
+    osc.stop(now + 0.58);
+  }
+
+  // Playful rhythmic chuckle ("hahaha!")
+  playLaugh(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.14, 0.28, 0.42].forEach((off, i) => {
+      const t = now + off;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const base = 360 - i * 24;
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.38, t + 0.05);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.92, t + 0.11);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    });
+  }
+
+  // Guard dog double bark ("guk! guk!")
+  playDogBark(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.24].forEach((off, i) => {
+      const t = now + off;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      osc.type = 'sawtooth';
+      const base = i === 0 ? 340 : 385;
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.58, t + 0.12);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(620, t);
+      filter.Q.setValueAtTime(2.0, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    });
+  }
+
+  // Brief patrol siren burst for soundboard
+  playShortSiren(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1600, now);
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.linearRampToValueAtTime(1180, now + 0.35);
+    osc.frequency.linearRampToValueAtTime(620, now + 0.7);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.78);
+  }
+
+  playSoundboard(effect: SoundboardEffect): void {
+    switch (effect) {
+      case 'kentongan':
+        this.playKentonganHit(1.0);
+        window.setTimeout(() => this.playKentonganHit(1.08), 145);
+        break;
+      case 'peluit':
+        this.playWhistle();
+        break;
+      case 'tawa':
+        this.playLaugh();
+        break;
+      case 'sirine':
+        this.playShortSiren();
+        break;
+      case 'gonggong':
+        this.playDogBark();
+        break;
+      case 'guntur':
+        this.playThunder();
+        break;
+    }
   }
 }
 

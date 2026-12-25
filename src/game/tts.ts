@@ -1,7 +1,10 @@
 import {
   buildBatchedLikeTtsItem,
+  buildBlackoutTtsItem,
+  buildDawnReportTtsItem,
   buildManualTtsItem,
   buildMilestoneTtsItem,
+  buildPollResultTtsItem,
   buildTestTtsItem,
   buildTtsItemForEvent,
   enqueueTtsItem,
@@ -9,7 +12,7 @@ import {
   type TtsQueueItem,
   type TtsVoice,
 } from './ttsScripts';
-import type { TikTokGameEvent } from './types';
+import type { DawnReport, LivePoll, TikTokGameEvent } from './types';
 
 export interface TtsStatusSnapshot {
   enabled: boolean;
@@ -49,6 +52,7 @@ function readStoredMode(): TtsEngineMode {
 class RondaTtsEngine {
   private enabled = true;
   private muted = false;
+  private profanityFilter = true;
   private mode: TtsEngineMode = readStoredMode();
   private queue: TtsQueueItem[] = [];
   private processing = false;
@@ -183,9 +187,12 @@ class RondaTtsEngine {
     return this.mode;
   }
 
-  stop(): void {
+  setProfanityFilter(enabled: boolean): void {
+    this.profanityFilter = enabled;
+  }
+
+  private cancelCurrentPlayback(): void {
     this.speechGeneration += 1;
-    this.queue = [];
     if (this.delayTimer !== null) {
       window.clearTimeout(this.delayTimer);
       this.delayTimer = null;
@@ -224,6 +231,25 @@ class RondaTtsEngine {
       }
     }
     this.processing = false;
+  }
+
+  skipCurrent(): void {
+    this.cancelCurrentPlayback();
+    if (this.queue.length > 0 && this.enabled && !this.muted) {
+      void this.drainQueue();
+      return;
+    }
+    if (this.status !== 'error') {
+      this.status = 'idle';
+      this.speakerLabel = '';
+      this.currentText = '';
+    }
+    this.emit();
+  }
+
+  stop(): void {
+    this.queue = [];
+    this.cancelCurrentPlayback();
     if (this.status !== 'error') {
       this.status = 'idle';
       this.speakerLabel = '';
@@ -276,6 +302,21 @@ class RondaTtsEngine {
     this.enqueue(item);
   }
 
+  speakBlackout(active: boolean): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildBlackoutTtsItem(active));
+  }
+
+  speakPollResult(poll: LivePoll): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildPollResultTtsItem(poll));
+  }
+
+  speakDawnReport(report: DawnReport): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildDawnReportTtsItem(report));
+  }
+
   handleEvent(event: TikTokGameEvent, options: { wasSleeping?: boolean } = {}): void {
     if (!this.enabled || this.muted || typeof window === 'undefined') return;
     const now = Date.now();
@@ -290,6 +331,7 @@ class RondaTtsEngine {
       wasSleeping: options.wasSleeping,
       now,
       lastLikeTtsAt: this.lastLikeTtsAt,
+      profanityFilter: this.profanityFilter,
     });
     if (!item) return;
     this.enqueue(item);
