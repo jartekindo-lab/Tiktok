@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildBatchedLikeTtsItem,
+  buildManualTtsItem,
+  buildMilestoneTtsItem,
+  buildTtsItemForEvent,
+  enqueueTtsItem,
+  sanitizeForSpeech,
+} from './ttsScripts';
+
+test('sanitizeForSpeech strips emojis, underscores, and excess punctuation', () => {
+  assert.equal(sanitizeForSpeech('@budi_ojol!! 🔥✨ Assalamualaikum???'), 'budi ojol! Assalamualaikum?');
+  assert.equal(sanitizeForSpeech('   '), '');
+});
+
+test('buildTtsItemForEvent crafts lively Indonesian dialogue per TikTok event', () => {
+  const comment = buildTtsItemForEvent(
+    {
+      id: 'c1',
+      source: 'simulator',
+      timestamp: 1000,
+      type: 'comment',
+      username: 'budi_ojol',
+      nickname: 'Budi Ojol',
+      comment: 'Assalamualaikum pak satpam!',
+      shouldSpawnResident: true,
+    },
+    { now: 1000 }
+  );
+  assert.ok(comment);
+  assert.equal(comment.priority, 'low');
+  assert.match(comment.text, /Budi Ojol/);
+  assert.match(comment.text, /Assalamualaikum/);
+
+  const coffee = buildTtsItemForEvent(
+    {
+      id: 'g1',
+      source: 'simulator',
+      timestamp: 2000,
+      type: 'gift',
+      username: 'siti_kos',
+      nickname: 'Siti',
+      giftName: 'Kopi Susu',
+      coins: 5,
+      tier: 'small',
+      smallEffect: 'coffee',
+    },
+    { now: 2000, rng: () => 0 }
+  );
+  assert.ok(coffee);
+  assert.equal(coffee.voice, 'Charon');
+  assert.equal(coffee.priority, 'normal');
+  assert.match(coffee.text, /Kopi Susu/);
+
+  const nasgor = buildTtsItemForEvent(
+    {
+      id: 'g2',
+      source: 'simulator',
+      timestamp: 3000,
+      type: 'gift',
+      username: 'rizky',
+      nickname: 'Rizky',
+      giftName: 'Donat',
+      coins: 30,
+      tier: 'medium',
+      disturbance: 'nasgor',
+    },
+    { now: 3000, rng: () => 0 }
+  );
+  assert.ok(nasgor);
+  assert.equal(nasgor.speakerLabel, 'Bang Nasgor');
+  assert.match(nasgor.text, /Tek-tek/);
+
+  const maling = buildTtsItemForEvent(
+    {
+      id: 'g2b',
+      source: 'simulator',
+      timestamp: 3100,
+      type: 'gift',
+      username: 'rizky',
+      nickname: 'Rizky',
+      giftName: 'Donat',
+      coins: 30,
+      tier: 'medium',
+      disturbance: 'maling',
+    },
+    { now: 3100, rng: () => 0 }
+  );
+  assert.ok(maling);
+  assert.match(maling.text, /maling ayam/i);
+
+  const brong = buildTtsItemForEvent(
+    {
+      id: 'g2c',
+      source: 'simulator',
+      timestamp: 3200,
+      type: 'gift',
+      username: 'dika',
+      nickname: 'Dika',
+      giftName: 'Kopi',
+      coins: 25,
+      tier: 'medium',
+      disturbance: 'brong',
+    },
+    { now: 3200, rng: () => 0 }
+  );
+  assert.ok(brong);
+  assert.match(brong.text, /brong/i);
+
+  const razia = buildTtsItemForEvent(
+    {
+      id: 'g3',
+      source: 'simulator',
+      timestamp: 4000,
+      type: 'gift',
+      username: 'pak_rt',
+      nickname: 'Pak RT',
+      giftName: 'Singa Sultan',
+      coins: 500,
+      tier: 'large',
+    },
+    { now: 4000, rng: () => 0 }
+  );
+  assert.ok(razia);
+  assert.equal(razia.priority, 'high');
+  assert.equal(razia.voice, 'Fenrir');
+  assert.match(razia.text, /Razia/i);
+});
+
+test('buildMilestoneTtsItem and buildBatchedLikeTtsItem produce lively summaries', () => {
+  const ms = buildMilestoneTtsItem(50, 'Budi Ojol');
+  assert.equal(ms.priority, 'high');
+  assert.match(ms.text, /50/);
+
+  const batch1 = buildBatchedLikeTtsItem(['Budi'], 12);
+  assert.ok(batch1);
+  assert.match(batch1.text, /Budi/);
+
+  const batch3 = buildBatchedLikeTtsItem(['Budi', 'Siti', 'Dika', 'Nina'], 24);
+  assert.ok(batch3);
+  assert.match(batch3.text, /2 warga lainnya/);
+});
+
+test('like TTS respects cooldown except when waking sleeping Pak Satpam', () => {
+  const throttled = buildTtsItemForEvent(
+    {
+      id: 'l1',
+      source: 'simulator',
+      timestamp: 5000,
+      type: 'like',
+      username: 'dika',
+      nickname: 'Dika',
+      likes: 6,
+    },
+    { now: 5000, lastLikeTtsAt: 2000, likeCooldownMs: 12000, wasSleeping: false }
+  );
+  assert.equal(throttled, null);
+
+  const wakeUp = buildTtsItemForEvent(
+    {
+      id: 'l2',
+      source: 'simulator',
+      timestamp: 5000,
+      type: 'like',
+      username: 'dika',
+      nickname: 'Dika',
+      likes: 6,
+    },
+    { now: 5000, lastLikeTtsAt: 4900, likeCooldownMs: 12000, wasSleeping: true }
+  );
+  assert.ok(wakeUp);
+  assert.equal(wakeUp.priority, 'high');
+  assert.match(wakeUp.text, /Kaget/i);
+});
+
+test('enqueueTtsItem prioritizes high events and caps low-priority backlog', () => {
+  const c1 = buildManualTtsItem('satu', 'Puck', '1')!;
+  const c2 = buildManualTtsItem('dua', 'Puck', '2')!;
+  const g1 = buildManualTtsItem('gift', 'Charon', '3')!;
+  c1.priority = 'low';
+  c2.priority = 'low';
+  g1.priority = 'normal';
+
+  const r1 = enqueueTtsItem([c1, c2], g1, 2);
+  assert.equal(r1.interruptCurrent, false);
+  assert.equal(r1.nextQueue.length, 2);
+  assert.equal(r1.nextQueue[1].id, '3');
+
+  const high = buildManualTtsItem('razia', 'Fenrir', '4')!;
+  high.priority = 'high';
+  const r2 = enqueueTtsItem(r1.nextQueue, high, 2);
+  assert.equal(r2.interruptCurrent, true);
+  assert.deepEqual(
+    r2.nextQueue.map((i) => i.id),
+    ['4']
+  );
+});

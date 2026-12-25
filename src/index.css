@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Fredoka', system-ui, -apple-system, sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0d1320;
+    color: #f4efe6;
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbar for testing drawer & feed */
+.ronda-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.ronda-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ronda-scroll::-webkit-scrollbar-thumb {
+  background: rgba(244, 214, 152, 0.25);
+  border-radius: 999px;
+}
+
+.ronda-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(244, 214, 152, 0.45);
+}
+
+@keyframes siren-edge-left {
+  0%, 49% {
+    opacity: 0.72;
+  }
+  50%, 100% {
+    opacity: 0.08;
+  }
+}
+
+@keyframes siren-edge-right {
+  0%, 49% {
+    opacity: 0.08;
+  }
+  50%, 100% {
+    opacity: 0.72;
+  }
+}
+
+.animate-siren-left {
+  animation: siren-edge-left 0.36s steps(2, end) infinite;
+}
+
+.animate-siren-right {
+  animation: siren-edge-right 0.36s steps(2, end) infinite;
+}
+
+@keyframes toast-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.95);
+  }
+  12%, 82% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.97);
+  }
+}
+
+.animate-event-banner {
+  animation: toast-rise 3.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-siren-left,
+  .animate-siren-right,
+  .animate-event-banner {
+    animation: none;
+  }
+}

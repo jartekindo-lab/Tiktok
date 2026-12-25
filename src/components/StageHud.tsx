@@ -1,0 +1,263 @@
+import {
+  Clock,
+  CloudRain,
+  Crown,
+  Heart,
+  Moon,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldQuestion,
+  Volume2,
+  Zap,
+} from 'lucide-react';
+import { formatNightClock } from '../game/rules';
+import type { TtsStatusSnapshot } from '../game/tts';
+import type { SecurityStatus, SultanEntry, WeatherMode } from '../game/types';
+
+interface StageHudProps {
+  nightMinutes: number;
+  securityStatus: SecurityStatus;
+  portalEnergy: number;
+  leaderboard: SultanEntry[];
+  activeBanner: {
+    id: number;
+    title: string;
+    subtitle: string;
+    accent: 'amber' | 'rose' | 'emerald' | 'sky';
+  } | null;
+  ttsState?: TtsStatusSnapshot;
+  weatherMode?: WeatherMode;
+  totalLikes?: number;
+  nextMilestoneLikes?: number;
+  milestoneStep?: number;
+  obsMode?: boolean;
+}
+
+const STATUS_STYLE: Record<
+  SecurityStatus,
+  { label: string; textClass: string; borderClass: string; bgClass: string }
+> = {
+  Aman: {
+    label: 'Aman',
+    textClass: 'text-emerald-200',
+    borderClass: 'border-emerald-400/35',
+    bgClass: 'bg-emerald-950/75',
+  },
+  Waspada: {
+    label: 'Waspada',
+    textClass: 'text-amber-200',
+    borderClass: 'border-amber-400/45',
+    bgClass: 'bg-amber-950/75',
+  },
+  Kacau: {
+    label: 'Kacau',
+    textClass: 'text-rose-100',
+    borderClass: 'border-rose-400/70',
+    bgClass: 'bg-rose-900/85',
+  },
+};
+
+const BANNER_ACCENT = {
+  amber: 'border-amber-400/60 bg-[#2a1f14]/92 text-amber-100',
+  rose: 'border-rose-400/75 bg-[#3b1219]/94 text-rose-50',
+  emerald: 'border-emerald-400/60 bg-[#102922]/92 text-emerald-100',
+  sky: 'border-sky-400/60 bg-[#122238]/92 text-sky-100',
+};
+
+export function StageHud({
+  nightMinutes,
+  securityStatus,
+  portalEnergy,
+  leaderboard,
+  activeBanner,
+  ttsState,
+  weatherMode = 'clear',
+  totalLikes = 0,
+  nextMilestoneLikes = 50,
+  milestoneStep = 50,
+  obsMode = false,
+}: StageHudProps) {
+  const status = STATUS_STYLE[securityStatus];
+  const energyPct = Math.max(0, Math.min(100, Math.round(portalEnergy)));
+  const energyFill =
+    energyPct < 28 ? 'bg-rose-400' : energyPct < 55 ? 'bg-amber-400' : 'bg-emerald-400';
+  const step = Math.max(1, milestoneStep);
+  const milestonePrev = Math.max(0, nextMilestoneLikes - step);
+  const milestonePct = Math.max(
+    0,
+    Math.min(100, Math.round(((totalLikes - milestonePrev) / step) * 100))
+  );
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-3">
+      <div className="flex flex-col gap-2.5">
+        {/* Top row: Night Clock + Security Status */}
+        <div className="flex items-stretch justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-indigo-200/20 bg-slate-900/55 px-3.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-md">
+            <Clock className="h-5 w-5 shrink-0 text-sky-300" aria-hidden="true" />
+            <div className="leading-tight">
+              <div className="flex items-center gap-1.5 text-[10px] font-medium tracking-wider text-slate-300/80 uppercase">
+                <span>Jam Malam</span>
+                {weatherMode === 'rain' ? (
+                  <CloudRain
+                    data-testid="weather-indicator"
+                    className="h-3 w-3 text-sky-300"
+                    aria-label="Hujan"
+                  />
+                ) : (
+                  <Moon
+                    data-testid="weather-indicator"
+                    className="h-3 w-3 text-amber-200/85"
+                    aria-label="Cerah"
+                  />
+                )}
+              </div>
+              <div
+                data-testid="night-clock"
+                className="font-mono-num text-lg font-bold leading-none text-white"
+              >
+                {formatNightClock(nightMinutes)}
+              </div>
+            </div>
+          </div>
+
+          <div
+            data-testid="security-status"
+            className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-md ${status.bgClass} ${status.borderClass}`}
+          >
+            {securityStatus === 'Aman' && (
+              <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-300" aria-hidden="true" />
+            )}
+            {securityStatus === 'Waspada' && (
+              <ShieldQuestion className="h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
+            )}
+            {securityStatus === 'Kacau' && (
+              <ShieldAlert className="h-5 w-5 shrink-0 text-rose-300" aria-hidden="true" />
+            )}
+            <div className="leading-tight">
+              <div className="text-[10px] font-medium tracking-wider text-white/70 uppercase">
+                Keamanan
+              </div>
+              <div className={`font-display text-base font-bold leading-none ${status.textClass}`}>
+                {status.label}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Energy bar + Compact Leaderboard */}
+        <div className="flex items-start justify-between gap-2.5">
+          {/* Top Warga Sultan */}
+          <div
+            aria-label="Top Warga Sultan"
+            className="w-[57%] rounded-2xl border border-slate-200/18 bg-slate-900/50 px-3 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md"
+          >
+            <div className="mb-1.5 flex items-center gap-1.5 text-[10.5px] font-bold tracking-wider text-amber-300 uppercase">
+              <Crown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Top Warga Sultan</span>
+            </div>
+            <ol className="flex flex-col gap-1 text-[11.5px] leading-snug">
+              {leaderboard.slice(0, 3).map((entry, idx) => (
+                <li
+                  key={entry.username}
+                  className="flex items-center justify-between gap-2 text-slate-100"
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="mr-1.5 font-mono-num text-amber-200/90">{idx + 1}.</span>
+                    <span>{entry.nickname}</span>
+                  </span>
+                  <span className="font-mono-num shrink-0 font-semibold text-amber-100">
+                    {entry.coins}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {/* Portal Energy + Like Milestone */}
+          <div className="w-[41%] rounded-2xl border border-slate-200/18 bg-slate-900/50 px-3 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md">
+            <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-bold tracking-wider text-slate-200/90 uppercase">
+              <span className="flex items-center gap-1">
+                <Zap className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                Portal
+              </span>
+              <span data-testid="portal-energy" className="font-mono-num text-white">
+                {energyPct}%
+              </span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded-full border border-white/10 bg-slate-950/70 p-[1px]">
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${energyFill} shadow-[0_0_10px_rgba(52,211,153,0.55)]`}
+                style={{ width: `${energyPct}%` }}
+              />
+            </div>
+
+            <div className="mt-2 flex items-center justify-between text-[9.5px] font-semibold tracking-wide text-pink-100/90">
+              <span className="flex items-center gap-1">
+                <Heart className="h-2.5 w-2.5 text-pink-300" aria-hidden="true" />
+                <span>Target</span>
+              </span>
+              <span data-testid="like-milestone" className="font-mono-num text-pink-100">
+                {totalLikes}/{nextMilestoneLikes}
+              </span>
+            </div>
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-950/75">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-pink-400 to-amber-300 transition-all duration-200"
+                style={{ width: `${milestonePct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Transient Event Toast in upper-middle open sky */}
+      {activeBanner && (
+        <div
+          key={activeBanner.id}
+          role="status"
+          aria-live="polite"
+          className={`animate-event-banner pointer-events-none absolute top-[156px] left-1/2 z-20 w-[86%] max-w-[320px] rounded-xl border px-3.5 py-2 text-center shadow-lg ${BANNER_ACCENT[activeBanner.accent]}`}
+        >
+          <div className="font-display text-sm font-bold leading-tight">{activeBanner.title}</div>
+          <div className="mt-0.5 truncate text-[11px] opacity-90">{activeBanner.subtitle}</div>
+        </div>
+      )}
+
+      {/* Subtle live TTS subtitle caption when speaking */}
+      {ttsState &&
+        (ttsState.status === 'speaking' || ttsState.status === 'loading') &&
+        ttsState.currentText && (
+          <div
+            data-testid="tts-caption"
+            aria-live="polite"
+            className={`pointer-events-none absolute inset-x-3 z-20 flex items-start gap-2 rounded-xl border border-amber-300/35 bg-[#111928]/92 px-3 py-2 text-[11px] leading-snug text-amber-50 shadow-lg ${
+              obsMode ? 'bottom-3' : 'bottom-9'
+            }`}
+          >
+            <Volume2
+              className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300 ${
+                ttsState.status === 'speaking' ? 'animate-pulse' : 'opacity-65'
+              }`}
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold text-amber-300">{ttsState.speakerLabel}: </span>
+              <span className="text-slate-100">{ttsState.currentText}</span>
+            </div>
+          </div>
+        )}
+
+      {/* Subtle bottom keyword reminder inside safe margin (hidden in OBS clean mode) */}
+      {!obsMode && (
+        <div
+          data-testid="hud-bottom-bar"
+          className="flex items-center justify-between rounded-lg bg-slate-950/65 px-2.5 py-1 text-[10.5px] font-medium text-amber-100/90 backdrop-blur-[2px]"
+        >
+          <span className="truncate">Komen: &ldquo;assalamualaikum&rdquo; / &ldquo;lewat pak&rdquo;</span>
+          <span className="shrink-0 font-mono-num text-amber-200/90">T: TTS · O: OBS · H: Panel</span>
+        </div>
+      )}
+    </div>
+  );
+}

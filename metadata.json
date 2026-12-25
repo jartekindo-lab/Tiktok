@@ -1,0 +1,6 @@
+{
+  "name": "Pos Ronda Malam",
+  "description": "Game interaktif TikTok Live bertema simulasi satpam kompleks dan penjaga kos malam hari yang terhubung ke TikFinity via WebSocket.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
