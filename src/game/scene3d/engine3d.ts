@@ -7,19 +7,24 @@ import {
   PANIC_DIALOGS,
   SAMPLE_USERS,
   computeTimeOfDayPalette,
+  isDawnRoosterWindow,
   pickKtpInspection,
   resolveBubbleStacks,
   type BubbleStackItem,
 } from '../rules';
 import { soundEngine } from '../sound';
 import type {
+  CameraPreset,
+  ChatCommandKind,
   DisturbanceType,
   GuardMood,
+  GuardUniform,
   KtpInspection,
   ResidentOutfit,
   ServerGameSnapshot,
   SoundboardEffect,
   TikTokGameEvent,
+  VillageTheme,
   WeatherMode,
 } from '../types';
 import {
@@ -31,23 +36,28 @@ import {
   buildMotorBrong3D,
   buildNasgorCart3D,
   buildPakSatpam,
+  buildPatrolCar3D,
   buildPocong3D,
   buildPortalGate,
   buildPottedPlant3D,
   buildPosSatpam,
   buildResident3D,
+  buildRtBoard3D,
   buildStreetLamp3D,
   buildTropicalTree3D,
   createBeveledBoxGeo,
+  updateRtBoardCanvas,
   type DogRig,
   type HansipRig,
   type MalingRig,
   type MotorBikeRig,
   type NasgorCartRig,
   type PakSatpamRig,
+  type PatrolCarRig,
   type PortalGateRig,
   type PosSatpamRig,
   type ResidentRig,
+  type RtBoardRig,
 } from './models';
 import { createRondaTextures, type RondaTextures } from './textures';
 
@@ -167,6 +177,33 @@ export class PosRonda3DEngine {
   private ojolActive = false;
   private ojolX = 9;
   private ojolTimer = 6.5;
+  private patrolCar!: PatrolCarRig;
+  private patrolActive = false;
+  private patrolX = 11.5;
+  private rtBoard!: RtBoardRig;
+  private lastBoardKey = '';
+  private currentTheme: VillageTheme = 'normal';
+  private agustusanGroup!: THREE.Group;
+  private ramadanGroup!: THREE.Group;
+  private posUpgradeL1!: THREE.Group;
+  private posUpgradeL2!: THREE.Group;
+  private posUpgradeL3!: THREE.Group;
+  private discoBulbs: THREE.MeshBasicMaterial[] = [];
+  private posFanBlade!: THREE.Group;
+  private posLevel = 0;
+  private guardUniform: GuardUniform = 'satpam';
+  private guardName = 'Pak Satpam';
+  private guardNameEl: HTMLDivElement | null = null;
+  private cameraPreset: CameraPreset = 'normal';
+  private guardDanceTimer = 0;
+  private flashlightSweepTimer = 0;
+  private ttsSpeaking = false;
+  private blinkTimer = 3.2;
+  private blinkAmount = 0;
+  private fairyBulbs: Array<{ mat: THREE.MeshBasicMaterial; haloMat: THREE.SpriteMaterial; index: number }> = [];
+  private fireworkPool: FloatingParticle3D[] = [];
+  private fireworkCursor = 0;
+  private dawnRoosterTimer = 1.2;
   private milestoneSpot!: THREE.SpotLight;
   private milestoneSpotBeam!: THREE.Mesh;
 
@@ -240,6 +277,8 @@ export class PosRonda3DEngine {
   private weatherMode: WeatherMode = 'clear';
   private blackoutActive = false;
   private directorMode = true;
+  private boardMessage = '';
+  private topSultanName = 'Pak RT Sultan';
   private vipUsernames = new Set<string>();
   private avatarMap = new Map<string, string>();
   private raidEndsAt = 0;
@@ -549,14 +588,15 @@ export class PosRonda3DEngine {
     const nameTag = document.createElement('div');
     nameTag.className =
       'whitespace-nowrap rounded-full border border-white/15 bg-slate-900/65 px-3 py-1 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md';
-    nameTag.textContent = 'Pak Satpam';
+    nameTag.textContent = this.guardName;
     gWrap.appendChild(nameTag);
     el.appendChild(gWrap);
     this.guardLabelEl = gWrap;
+    this.guardNameEl = nameTag;
 
     const gBubble = document.createElement('div');
     gBubble.className =
-      'pointer-events-none absolute top-0 left-0 hidden whitespace-nowrap rounded-lg border border-slate-900 bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-lg will-change-transform';
+      'pointer-events-none absolute top-0 left-0 hidden max-w-[186px] whitespace-normal rounded-lg border border-slate-900 bg-amber-100 px-2.5 py-1 text-center text-[10.5px] font-bold leading-tight text-slate-900 shadow-lg will-change-transform';
     el.appendChild(gBubble);
     this.guardBubbleEl = gBubble;
 
@@ -822,16 +862,8 @@ export class PosRonda3DEngine {
     kompleksSign.position.set(3.65, 1.28, -1.8);
     this.scene.add(kompleksSign);
 
-    // Two-tier warm festive neighborhood string lights across inner alley
-    const fairyMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-    const fairyHaloMat = new THREE.SpriteMaterial({
-      map: this.textures.lightHaloMap,
-      color: 0xfde047,
-      transparent: true,
-      opacity: 0.52,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    // Two-tier warm festive neighborhood string lights across inner alley (tintable per theme)
+    this.fairyBulbs = [];
     const strands: [THREE.Vector3, THREE.Vector3, THREE.Vector3][] = [
       [
         new THREE.Vector3(-1.45, 3.45, -3.9),
@@ -849,6 +881,7 @@ export class PosRonda3DEngine {
     stringPost.position.set(1.92, 2.68, -2.1);
     this.scene.add(stringPost);
 
+    let bulbIdx = 0;
     for (const [pA, pMid, pB] of strands) {
       const wireCurve = new THREE.CatmullRomCurve3([pA, pMid, pB]);
       const wireMesh = new THREE.Mesh(
@@ -858,12 +891,22 @@ export class PosRonda3DEngine {
       this.scene.add(wireMesh);
       for (let i = 1; i < 8; i++) {
         const p = wireCurve.getPoint(i / 8);
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), fairyMat);
+        const bMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const hMat = new THREE.SpriteMaterial({
+          map: this.textures.lightHaloMap,
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.52,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), bMat);
         bulb.position.set(p.x, p.y - 0.055, p.z);
-        const halo = new THREE.Sprite(fairyHaloMat);
+        const halo = new THREE.Sprite(hMat);
         halo.scale.set(0.46, 0.46, 1);
         halo.position.copy(bulb.position);
         this.scene.add(bulb, halo);
+        this.fairyBulbs.push({ mat: bMat, haloMat: hMat, index: bulbIdx++ });
       }
     }
 
@@ -1036,6 +1079,192 @@ export class PosRonda3DEngine {
     this.passingOjol.group.position.set(9.5, 0.04, 2.75);
     this.passingOjol.group.visible = false;
     this.scene.add(this.passingOjol.group);
+
+    // 13. 3D Patrol Car (triggered by Razia Gabungan or manual Patrol button)
+    this.patrolCar = buildPatrolCar3D(this.textures, !this.isSoftwareGl);
+    this.patrolCar.group.position.set(11.5, 0.04, 2.55);
+    this.patrolCar.group.visible = false;
+    this.scene.add(this.patrolCar.group);
+
+    // 14. Dynamic 3D Papan Pengumuman RT 04 (freestanding on sidewalk, raised above portal arm)
+    this.rtBoard = buildRtBoard3D(this.textures, !this.isSoftwareGl);
+    this.rtBoard.group.position.set(3.2, 0.14, -1.0);
+    this.rtBoard.group.rotation.y = -0.22;
+    this.rtBoard.group.scale.setScalar(0.88);
+    this.scene.add(this.rtBoard.group);
+
+    // 15. Seasonal theme props: 17 Agustusan red/white bunting & flags
+    this.agustusanGroup = new THREE.Group();
+    const redFlagMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide });
+    const whiteFlagMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+    const pennantGeo = new THREE.ConeGeometry(0.14, 0.28, 3);
+    for (let i = 0; i < 12; i++) {
+      const t = i / 11;
+      const fx = -3.8 + t * 7.6;
+      const fy = 4.35 - Math.sin(t * Math.PI) * 0.45;
+      const fz = -0.55 - t * 0.55;
+      const flag = new THREE.Mesh(pennantGeo, i % 2 === 0 ? redFlagMat : whiteFlagMat);
+      flag.rotation.z = Math.PI;
+      flag.position.set(fx, fy, fz);
+      this.agustusanGroup.add(flag);
+    }
+    // Tall red-white twin flags flanking gate
+    for (const px of [-2.05, 2.05]) {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.025, 0.03, 3.3, 6),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 })
+      );
+      pole.position.set(px, 1.75, -1.65);
+      const topRed = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.19, 0.03), redFlagMat);
+      topRed.position.set(px + 0.31, 3.25, -1.65);
+      const botWhite = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.19, 0.03), whiteFlagMat);
+      botWhite.position.set(px + 0.31, 3.06, -1.65);
+      this.agustusanGroup.add(pole, topRed, botWhite);
+    }
+    this.agustusanGroup.visible = false;
+    this.scene.add(this.agustusanGroup);
+
+    // 16. Seasonal theme props: Ramadan / Sahur emerald & gold lanterns
+    this.ramadanGroup = new THREE.Group();
+    const goldLanternMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const greenLanternMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+    for (let i = 0; i < 6; i++) {
+      const lx = -3.1 + i * 1.24;
+      const ly = 3.95 - (i % 2) * 0.28;
+      const lz = -0.95;
+      const cord = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.01, 0.01, 0.55, 5),
+        new THREE.MeshBasicMaterial({ color: 0x334155 })
+      );
+      cord.position.set(lx, ly + 0.36, lz);
+      const lantern = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        i % 2 === 0 ? greenLanternMat : goldLanternMat
+      );
+      lantern.scale.set(0.88, 1.25, 0.88);
+      lantern.position.set(lx, ly, lz);
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.textures.lightHaloMap,
+          color: i % 2 === 0 ? 0x34d399 : 0xfde047,
+          transparent: true,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      halo.scale.set(0.85, 0.85, 1);
+      halo.position.copy(lantern.position);
+      this.ramadanGroup.add(cord, lantern, halo);
+    }
+    this.ramadanGroup.visible = false;
+    this.scene.add(this.ramadanGroup);
+
+    // 16b. Pos Ronda Upgrade Props (Level 1: Fan & Lounge Chair, Level 2: VIP Banner & Disco Bulbs, Level 3: Golden Hajatan Tent)
+    this.posUpgradeL1 = new THREE.Group();
+    const fanStand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.04, 0.92, 8),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.35 })
+    );
+    fanStand.position.set(-0.62, 0.5, 0.15);
+    const fanBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.2, 0.05, 12),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 })
+    );
+    fanBase.position.set(-0.62, 0.06, 0.15);
+    this.posFanBlade = new THREE.Group();
+    this.posFanBlade.position.set(-0.62, 0.96, 0.22);
+    const bladeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    for (let i = 0; i < 3; i++) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.015), bladeMat);
+      b.position.set(Math.sin((i * Math.PI * 2) / 3) * 0.12, Math.cos((i * Math.PI * 2) / 3) * 0.12, 0);
+      b.rotation.z = -(i * Math.PI * 2) / 3;
+      this.posFanBlade.add(b);
+    }
+    const stool = new THREE.Mesh(
+      createBeveledBoxGeo(0.5, 0.34, 0.42, 0.03, 0.01),
+      new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 })
+    );
+    stool.position.set(-3.35, 0.21, 0.55);
+    this.posUpgradeL1.add(fanStand, fanBase, this.posFanBlade, stool);
+    this.posUpgradeL1.visible = false;
+    this.scene.add(this.posUpgradeL1);
+
+    this.posUpgradeL2 = new THREE.Group();
+    const vipCanvas = document.createElement('canvas');
+    vipCanvas.width = 512;
+    vipCanvas.height = 96;
+    const vctx = vipCanvas.getContext('2d')!;
+    vctx.fillStyle = '#4c1d95';
+    vctx.fillRect(0, 0, 512, 96);
+    vctx.strokeStyle = '#fbbf24';
+    vctx.lineWidth = 8;
+    vctx.strokeRect(4, 4, 504, 88);
+    vctx.fillStyle = '#fde047';
+    vctx.font = 'bold 40px sans-serif';
+    vctx.textAlign = 'center';
+    vctx.textBaseline = 'middle';
+    vctx.fillText('★ POS RONDA VIP ★', 256, 49);
+    const vipTex = new THREE.CanvasTexture(vipCanvas);
+    vipTex.colorSpace = THREE.SRGBColorSpace;
+    const vipBanner = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 0.38),
+      new THREE.MeshBasicMaterial({ map: vipTex })
+    );
+    vipBanner.position.set(-1.65, 3.02, 0.72);
+    this.posUpgradeL2.add(vipBanner);
+    const discoPalette = [0xf43f5e, 0x38bdf8, 0xfacc15, 0x34d399, 0xc084fc];
+    for (let i = 0; i < 5; i++) {
+      const dm = new THREE.MeshBasicMaterial({ color: discoPalette[i] });
+      this.discoBulbs.push(dm);
+      const db = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), dm);
+      db.position.set(-2.55 + i * 0.45, 2.74, 0.74);
+      this.posUpgradeL2.add(db);
+    }
+    this.posUpgradeL2.visible = false;
+    this.scene.add(this.posUpgradeL2);
+
+    this.posUpgradeL3 = new THREE.Group();
+    const tentMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.45,
+      metalness: 0.25,
+      side: THREE.DoubleSide,
+    });
+    const canopy = new THREE.Mesh(new THREE.ConeGeometry(2.35, 0.9, 4), tentMat);
+    canopy.rotation.y = Math.PI / 4;
+    canopy.position.set(-2.1, 3.92, -0.1);
+    const finial = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    finial.position.set(-2.1, 4.44, -0.1);
+    this.posUpgradeL3.add(canopy, finial);
+    this.posUpgradeL3.visible = false;
+    this.scene.add(this.posUpgradeL3);
+
+    // 17. Sky Fireworks particle pool (vivid non-additive sparks so colors never wash to white)
+    const fwGeo = new THREE.SphereGeometry(0.068, 6, 6);
+    for (let i = 0; i < 96; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(fwGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.fireworkPool.push({
+        mesh,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 1.4,
+        active: false,
+      });
+    }
   }
 
   private bindPointerEvents(): void {
@@ -1147,6 +1376,31 @@ export class PosRonda3DEngine {
     this.weatherMode = snapshot.weatherMode;
     this.blackoutActive = snapshot.blackoutActive;
     this.directorMode = snapshot.presets?.directorMode ?? true;
+    const nextTheme = snapshot.presets?.theme ?? 'normal';
+    if (nextTheme !== this.currentTheme) {
+      this.applyVillageTheme(nextTheme);
+    }
+    const nextUniform = snapshot.presets?.guardUniform ?? 'satpam';
+    if (nextUniform !== this.guardUniform) {
+      this.applyGuardUniform(nextUniform);
+    }
+    const nextGuardName = snapshot.presets?.guardName?.trim() || 'Pak Satpam';
+    if (nextGuardName !== this.guardName) {
+      this.guardName = nextGuardName;
+      if (this.guardNameEl) this.guardNameEl.textContent = nextGuardName;
+    }
+    this.cameraPreset = snapshot.presets?.cameraPreset ?? 'normal';
+    const nextPosLevel = Math.max(0, Math.min(3, Math.floor(snapshot.posLevel ?? 0)));
+    if (nextPosLevel !== this.posLevel) {
+      this.posLevel = nextPosLevel;
+      this.posUpgradeL1.visible = nextPosLevel >= 1;
+      this.posUpgradeL2.visible = nextPosLevel >= 2;
+      this.posUpgradeL3.visible = nextPosLevel >= 3;
+    }
+    this.boardMessage = snapshot.presets?.boardMessage ?? '';
+    this.topSultanName = snapshot.leaderboard[0]?.nickname || 'Pak RT Sultan';
+    this.refreshRtBoard();
+
     this.raidEndsAt = snapshot.raidEndsAt;
     this.disturbanceEndsAt = snapshot.disturbanceEndsAt;
     this.guardSleepEndsAt = snapshot.guardSleepEndsAt;
@@ -1159,6 +1413,145 @@ export class PosRonda3DEngine {
       const key = entry.username.toLowerCase();
       this.vipUsernames.add(key);
       if (entry.avatarUrl) this.avatarMap.set(key, entry.avatarUrl);
+    }
+  }
+
+  public setTtsSpeaking(speaking: boolean): void {
+    this.ttsSpeaking = speaking;
+  }
+
+  private applyGuardUniform(uniform: GuardUniform): void {
+    this.guardUniform = uniform;
+    const palette: Record<
+      GuardUniform,
+      { shirt: number; accent: number; pant: number; sheen: number }
+    > = {
+      satpam: { shirt: 0x223b66, accent: 0x162745, pant: 0x1a2742, sheen: 0x6085c4 },
+      hansip: { shirt: 0x3f6212, accent: 0x1a2e05, pant: 0x1f2e17, sheen: 0x84cc16 },
+      batik: { shirt: 0xffffff, accent: 0x9a3412, pant: 0x1e293b, sheen: 0xf59e0b },
+      santai: { shirt: 0x0f766e, accent: 0x134e4a, pant: 0x78716c, sheen: 0x2dd4bf },
+    };
+    const p = palette[uniform];
+    this.guardRig.shirtMat.color.setHex(p.shirt);
+    this.guardRig.shirtMat.sheenColor.setHex(p.sheen);
+    const nextMap = uniform === 'batik' ? this.textures.batikMap : this.textures.uniformWeaveMap;
+    if (this.guardRig.shirtMat.map !== nextMap) {
+      this.guardRig.shirtMat.map = nextMap;
+      this.guardRig.shirtMat.needsUpdate = true;
+    }
+    this.guardRig.accentMat.color.setHex(p.accent);
+    this.guardRig.pantMat.color.setHex(p.pant);
+  }
+
+  public triggerChatCommand(command: ChatCommandKind, pantun?: string): void {
+    if (command === 'joget') {
+      this.guardDanceTimer = 5.2;
+      this.setGuardSpeech('Asik! Goyang pos ronda dulu!', 3.6);
+      this.burstParticles(this.guardX, 1.9, this.guardZ, 12, 0xfacc15, 0x38bdf8);
+      soundEngine.playKentonganHit(0.9);
+    } else if (command === 'kopi') {
+      this.guardCoffeeEndsAt = Math.max(this.guardCoffeeEndsAt, Date.now() + 5500);
+      this.setGuardSpeech('Sruput kopi panas, mantap!', 3.2);
+      this.burstParticles(this.guardX + 0.2, 1.65, this.guardZ + 0.2, 8, 0xfef3c7, 0xd97706);
+    } else if (command === 'senter') {
+      this.flashlightSweepTimer = 5.5;
+      this.setGuardSpeech('Cek jalan dulu pakai senter!', 3.2);
+      soundEngine.playWhistle();
+    } else if (command === 'pantun') {
+      this.setGuardSpeech(pantun ? pantun.slice(0, 48) + '…' : 'Cakep! Pantun masuk!', 4.8);
+      this.guardAlertJump = 0.65;
+    }
+  }
+
+  private applyVillageTheme(theme: VillageTheme): void {
+    const prev = this.currentTheme;
+    this.currentTheme = theme;
+    this.agustusanGroup.visible = theme === 'agustusan';
+    this.ramadanGroup.visible = theme === 'ramadan';
+    for (const b of this.fairyBulbs) {
+      let hex = 0xfef08a;
+      let haloHex = 0xfde047;
+      if (theme === 'agustusan') {
+        hex = b.index % 2 === 0 ? 0xef4444 : 0xffffff;
+        haloHex = b.index % 2 === 0 ? 0xf87171 : 0xf1f5f9;
+      } else if (theme === 'ramadan') {
+        hex = b.index % 2 === 0 ? 0x10b981 : 0xfbbf24;
+        haloHex = b.index % 2 === 0 ? 0x34d399 : 0xfde047;
+      } else if (theme === 'kliwon') {
+        hex = b.index % 2 === 0 ? 0x2dd4bf : 0xa78bfa;
+        haloHex = b.index % 2 === 0 ? 0x14b8a6 : 0x7c3aed;
+      }
+      b.mat.color.setHex(hex);
+      b.haloMat.color.setHex(haloHex);
+    }
+    if (prev !== theme && theme === 'ramadan') {
+      soundEngine.playBedug();
+    }
+  }
+
+  private refreshRtBoard(): void {
+    const themeLabel =
+      this.currentTheme === 'agustusan'
+        ? 'Edisi 17 Agustusan'
+        : this.currentTheme === 'ramadan'
+          ? 'Edisi Ramadan & Sahur'
+          : this.currentTheme === 'kliwon'
+            ? 'Malam Jumat Kliwon'
+            : 'Malam Biasa · Aman';
+    const headline = this.boardMessage || `Jaga Keamanan & Ketertiban`;
+    const subline = `Top Sultan: ${this.topSultanName}`;
+    const key = `${headline}|${subline}|${themeLabel}`;
+    if (key === this.lastBoardKey) return;
+    this.lastBoardKey = key;
+    updateRtBoardCanvas(this.rtBoard, headline, subline, themeLabel);
+  }
+
+  public triggerPatrolCar(): void {
+    this.patrolActive = true;
+    this.patrolX = 6.2;
+    this.patrolCar.group.position.set(this.patrolX, 0.04, 2.55);
+    this.patrolCar.group.visible = true;
+    this.trauma = Math.min(1, this.trauma + 0.35);
+    soundEngine.playShortSiren();
+  }
+
+  public triggerFireworks(): void {
+    const origins: Array<[number, number, number, number]> = [
+      [-2.1, 6.2, -3.5, 0],
+      [0.4, 6.9, -4.0, 220],
+      [2.4, 6.0, -3.2, 440],
+    ];
+    const palette = [0xfacc15, 0x38bdf8, 0xf43f5e, 0x10b981, 0xc084fc, 0xf97316];
+    for (const [ox, oy, oz, delay] of origins) {
+      window.setTimeout(() => {
+        if (this.disposed) return;
+        soundEngine.playFireworksPop();
+        const colorHex = palette[Math.floor(Math.random() * palette.length)];
+        const altHex = palette[Math.floor(Math.random() * palette.length)];
+        for (let i = 0; i < 28; i++) {
+          const p = this.fireworkPool[this.fireworkCursor];
+          this.fireworkCursor = (this.fireworkCursor + 1) % this.fireworkPool.length;
+          const theta = (i / 28) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+          const phi = Math.acos(2 * Math.random() - 1);
+          const spd = 2.0 + Math.random() * 2.2;
+          const dirX = Math.sin(phi) * Math.cos(theta);
+          const dirY = Math.cos(phi);
+          const dirZ = Math.sin(phi) * Math.sin(theta);
+          p.active = true;
+          p.life = 0;
+          p.maxLife = 1.25 + Math.random() * 0.55;
+          // Seed slightly outward from burst center so sparks immediately read as a starburst
+          p.mesh.position.set(ox + dirX * 0.45, oy + dirY * 0.45, oz + dirZ * 0.25);
+          p.vx = dirX * spd;
+          p.vy = dirY * spd * 0.88 + 0.65;
+          p.vz = dirZ * spd * 0.5;
+          const mat = p.mesh.material as THREE.MeshBasicMaterial;
+          mat.color.setHex(i % 3 === 0 ? altHex : colorHex);
+          mat.opacity = 0.96;
+          p.mesh.scale.setScalar(1.05);
+          p.mesh.visible = true;
+        }
+      }, delay);
     }
   }
 
@@ -1176,6 +1569,11 @@ export class PosRonda3DEngine {
       this.trauma = Math.min(1, this.trauma + 0.35);
     } else if (effect === 'sirine') {
       this.trauma = Math.min(1, this.trauma + 0.25);
+    } else if (effect === 'bedug') {
+      this.trauma = Math.min(1, this.trauma + 0.22);
+      this.setGuardSpeech('DUG! DUG! Sahur!', 2.2);
+    } else if (effect === 'kokok') {
+      this.setGuardSpeech('Kukuruyuk! Subuh!', 2.2);
     }
   }
 
@@ -1211,6 +1609,8 @@ export class PosRonda3DEngine {
     this.flyingCup.visible = false;
     this.ojolActive = false;
     this.passingOjol.group.visible = false;
+    this.patrolActive = false;
+    this.patrolCar.group.visible = false;
     this.guardX = -1.35;
     this.guardMood = 'stand';
     this.guardSpeech = '';
@@ -1506,10 +1906,22 @@ export class PosRonda3DEngine {
       const av = document.createElement('img');
       av.src = avatarUrl;
       av.alt = '';
-      av.className = 'h-3.5 w-3.5 shrink-0 rounded-full object-cover';
+      av.className = 'h-3.5 w-3.5 shrink-0 rounded-full object-cover ring-1 ring-amber-300/60';
       av.referrerPolicy = 'no-referrer';
       av.onerror = () => av.remove();
       nameRow.appendChild(av);
+    } else {
+      const initials = (nickname || username || 'W')
+        .replace(/^@/, '')
+        .slice(0, 1)
+        .toUpperCase();
+      const hueColors = ['bg-amber-500', 'bg-sky-500', 'bg-emerald-500', 'bg-rose-500', 'bg-violet-500'];
+      const badge = document.createElement('span');
+      badge.className = `flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[8px] font-bold text-slate-950 ${
+        hueColors[this.residentSeq % hueColors.length]
+      }`;
+      badge.textContent = initials;
+      nameRow.appendChild(badge);
     }
     const nameEl = document.createElement('span');
     nameEl.className = 'max-w-[100px] truncate';
@@ -1558,7 +1970,7 @@ export class PosRonda3DEngine {
     });
   }
 
-  private setGuardSpeech(text: string, duration: number): void {
+  public setGuardSpeech(text: string, duration: number): void {
     this.guardSpeech = text;
     this.guardSpeechTimer = duration;
   }
@@ -1662,14 +2074,18 @@ export class PosRonda3DEngine {
     this.skyUniforms.uStarAlpha.value = isRaining ? pal.starAlpha * 0.25 : pal.starAlpha;
     (this.moonSprite.material as THREE.SpriteMaterial).opacity =
       (isRaining ? pal.moonOpacity * 0.35 : pal.moonOpacity) * (this.blackoutActive ? 0.5 : 1);
+    const isKliwon = this.currentTheme === 'kliwon';
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.setHex(this.blackoutActive ? 0x050811 : pal.fogHex);
-      this.scene.fog.density = isRaining ? pal.fogDensity + 0.012 : pal.fogDensity;
+      this.scene.fog.color.setHex(
+        this.blackoutActive ? 0x050811 : isKliwon ? 0x0d211d : pal.fogHex
+      );
+      this.scene.fog.density =
+        (isRaining ? pal.fogDensity + 0.012 : pal.fogDensity) + (isKliwon ? 0.022 : 0);
     }
-    this.hemiLight.color.setHex(pal.hemiSkyHex);
+    this.hemiLight.color.setHex(isKliwon ? 0x4b7b70 : pal.hemiSkyHex);
     this.hemiLight.intensity =
       (isRaining ? pal.hemiIntensity * 0.88 : pal.hemiIntensity) * dimFactor + flashBoost * 1.4;
-    this.moonKeyLight.color.setHex(pal.moonKeyHex);
+    this.moonKeyLight.color.setHex(isKliwon ? 0x86efac : pal.moonKeyHex);
     this.moonKeyLight.intensity =
       (isRaining ? pal.moonKeyIntensity * 0.65 : pal.moonKeyIntensity) * dimFactor + flashBoost * 1.65;
     this.alleyLight.intensity = this.blackoutActive ? 0 : 22;
@@ -1792,8 +2208,9 @@ export class PosRonda3DEngine {
       Math.sin(this.elapsed * 22) * this.kentonganSwing * 0.45;
     this.posLampLight.intensity = this.blackoutActive ? 0.4 : 15 + Math.sin(this.elapsed * 5.2) * 1.2;
 
-    // Blackout flashlight sweep from Pak Satpam
-    if (this.blackoutActive) {
+    // Blackout or !senter flashlight sweep from Pak Satpam
+    if (this.flashlightSweepTimer > 0) this.flashlightSweepTimer -= dt;
+    if (this.blackoutActive || this.flashlightSweepTimer > 0) {
       const waitRes = this.residents.find((r) => r.phase === 'waiting' || r.phase === 'approaching');
       const sweepTargetX = waitRes ? waitRes.x : 1.6 + Math.sin(this.elapsed * 1.45) * 2.2;
       const sweepTargetZ = waitRes ? waitRes.z : 1.9 + Math.cos(this.elapsed * 1.1) * 0.7;
@@ -1815,8 +2232,20 @@ export class PosRonda3DEngine {
       this.flashlightBeam.visible = false;
     }
 
+    // Pos Ronda upgrade animations (spinning fan L1, cycling disco lights L2)
+    if (this.posUpgradeL1.visible) {
+      this.posFanBlade.rotation.z += dt * 11;
+    }
+    if (this.posUpgradeL2.visible && this.discoBulbs.length > 0) {
+      const hueBase = (this.elapsed * 0.45) % 1;
+      for (let i = 0; i < this.discoBulbs.length; i++) {
+        this.discoBulbs[i].color.setHSL((hueBase + i * 0.18) % 1, 0.92, 0.62);
+      }
+    }
+
     // Co-host Bang Hansip idle animation (gentle coffee sip & head nod)
-    this.hansipRig.armR.rotation.x = Math.sin(this.elapsed * 1.4) * 0.16;
+    this.hansipRig.armR.rotation.x = Math.sin(this.elapsed * 1.4) * 0.14;
+    this.hansipRig.forearmR.rotation.x = -0.18 + Math.sin(this.elapsed * 1.4) * 0.18;
     this.hansipRig.head.rotation.y = Math.sin(this.elapsed * 0.75) * 0.22;
     this.hansipRig.head.rotation.x = Math.sin(this.elapsed * 1.4) * 0.08;
 
@@ -1891,24 +2320,124 @@ export class PosRonda3DEngine {
       const bs = 0.75 + Math.sin(this.elapsed * 2.8) * 0.45;
       this.guardRig.snotBubble.scale.setScalar(bs);
     }
-    this.guardRig.eyeL.scale.y = this.guardMood === 'sleep' ? 0.18 : 1;
-    this.guardRig.eyeR.scale.y = this.guardMood === 'sleep' ? 0.18 : 1;
+    // Auto-blink every 2.6-4.8s (overridden when asleep)
+    this.blinkTimer -= dt;
+    if (this.blinkTimer <= 0) {
+      this.blinkTimer = 2.6 + Math.random() * 2.2;
+      this.blinkAmount = 0.13;
+    }
+    if (this.blinkAmount > 0) this.blinkAmount = Math.max(0, this.blinkAmount - dt);
+    const eyeOpenY =
+      this.guardMood === 'sleep'
+        ? 0.16
+        : this.blinkAmount > 0
+          ? 0.12 + Math.abs(this.blinkAmount - 0.065) * 13.5
+          : 1.0;
+    this.guardRig.eyeL.scale.y = Math.min(1.04, eyeOpenY);
+    this.guardRig.eyeR.scale.y = Math.min(1.04, eyeOpenY);
 
-    if (this.guardMood === 'alert') {
-      this.guardRig.legL.rotation.x = Math.sin(this.elapsed * 18) * 0.65;
-      this.guardRig.legR.rotation.x = -Math.sin(this.elapsed * 18) * 0.65;
-      this.guardRig.armR.rotation.x = -2.2 + Math.sin(this.elapsed * 18) * 0.5;
-      this.guardRig.armL.rotation.x = -1.6 - Math.sin(this.elapsed * 18) * 0.5;
+    // Dynamic eyebrow poses based on mood / blackout / !senter / !joget
+    const isAlertLike =
+      this.guardMood === 'alert' ||
+      this.blackoutActive ||
+      this.flashlightSweepTimer > 0 ||
+      this.disturbanceEndsAt > now;
+    const targetBrowTilt = isAlertLike
+      ? -0.26
+      : this.guardMood === 'sleep'
+        ? 0.22
+        : this.guardMood === 'coffee' || this.guardDanceTimer > 0
+          ? 0.16
+          : 0.07;
+    const targetBrowY = isAlertLike
+      ? 0.338
+      : this.guardMood === 'coffee' || this.guardDanceTimer > 0
+        ? 0.364
+        : this.guardMood === 'sleep'
+          ? 0.342
+          : 0.352;
+    this.guardRig.browL.rotation.z = THREE.MathUtils.damp(this.guardRig.browL.rotation.z, targetBrowTilt, 10, dt);
+    this.guardRig.browR.rotation.z = THREE.MathUtils.damp(this.guardRig.browR.rotation.z, -targetBrowTilt, 10, dt);
+    this.guardRig.browL.position.y = THREE.MathUtils.damp(this.guardRig.browL.position.y, targetBrowY, 10, dt);
+    this.guardRig.browR.position.y = THREE.MathUtils.damp(this.guardRig.browR.position.y, targetBrowY, 10, dt);
+
+    // Lip-sync mouth animation during TTS speech
+    const mouthScaleY = this.ttsSpeaking
+      ? 0.65 + Math.abs(Math.sin(this.elapsed * 22)) * 1.45
+      : this.guardMood === 'sleep'
+        ? 1.15
+        : 0.55;
+    this.guardRig.mouth.scale.x = THREE.MathUtils.damp(this.guardRig.mouth.scale.x, mouthScaleY, 18, dt);
+
+    // Subtle idle head nod while speaking
+    if (this.ttsSpeaking && this.guardMood !== 'sleep') {
+      this.guardRig.head.rotation.x += Math.sin(this.elapsed * 9) * 0.04;
+      this.guardRig.head.rotation.y = Math.sin(this.elapsed * 3.1) * 0.08;
+    } else if (this.guardMood !== 'sleep') {
+      this.guardRig.head.rotation.y = Math.sin(this.elapsed * 0.85) * 0.09;
+    }
+
+    if (this.guardDanceTimer > 0) this.guardDanceTimer -= dt;
+    if (this.guardDanceTimer > 0) {
+      const s = Math.sin(this.elapsed * 11);
+      this.guardRig.body.rotation.z = s * 0.14;
+      this.guardRig.group.position.y = 0.02 + Math.abs(s) * 0.22;
+      this.guardRig.legL.rotation.x = s * 0.36;
+      this.guardRig.legR.rotation.x = -s * 0.36;
+      this.guardRig.shinL.rotation.x = Math.max(0, -s) * 0.45;
+      this.guardRig.shinR.rotation.x = Math.max(0, s) * 0.45;
+      this.guardRig.armR.rotation.x = -1.65 + s * 0.55;
+      this.guardRig.armL.rotation.x = -1.65 - s * 0.55;
+      this.guardRig.armR.rotation.z = 0.16;
+      this.guardRig.armL.rotation.z = -0.16;
+      this.guardRig.forearmR.rotation.x = -0.75 + Math.cos(this.elapsed * 11) * 0.35;
+      this.guardRig.forearmL.rotation.x = -0.75 - Math.cos(this.elapsed * 11) * 0.35;
+    } else if (this.guardMood === 'alert') {
+      const s = Math.sin(this.elapsed * 18);
+      this.guardRig.legL.rotation.x = s * 0.58;
+      this.guardRig.legR.rotation.x = -s * 0.58;
+      this.guardRig.shinL.rotation.x = Math.max(0, -s) * 0.72;
+      this.guardRig.shinR.rotation.x = Math.max(0, s) * 0.72;
+      this.guardRig.armR.rotation.x = -1.55 + s * 0.45;
+      this.guardRig.armL.rotation.x = -1.1 - s * 0.45;
+      this.guardRig.armR.rotation.z = 0.12;
+      this.guardRig.armL.rotation.z = -0.12;
+      this.guardRig.forearmR.rotation.x = -0.85;
+      this.guardRig.forearmL.rotation.x = -0.9;
     } else if (this.guardMood === 'coffee') {
       this.guardRig.legL.rotation.x = 0;
       this.guardRig.legR.rotation.x = 0;
-      this.guardRig.armR.rotation.x = -1.25 + Math.sin(this.elapsed * 2.2) * 0.2;
-      this.guardRig.armL.rotation.x = 0;
-    } else {
+      this.guardRig.shinL.rotation.x = 0;
+      this.guardRig.shinR.rotation.x = 0;
+      this.guardRig.armR.rotation.x = -0.58 + Math.sin(this.elapsed * 2.2) * 0.14;
+      this.guardRig.armR.rotation.z = 0.08;
+      this.guardRig.forearmR.rotation.x = -1.05 + Math.sin(this.elapsed * 2.2) * 0.18;
+      this.guardRig.armL.rotation.x = -0.12;
+      this.guardRig.armL.rotation.z = -0.09;
+      this.guardRig.forearmL.rotation.x = -0.25;
+    } else if (this.guardMood === 'sleep') {
       this.guardRig.legL.rotation.x = 0;
       this.guardRig.legR.rotation.x = 0;
-      this.guardRig.armR.rotation.x = this.guardMood === 'checking' ? -0.95 : 0.15;
-      this.guardRig.armL.rotation.x = 0;
+      this.guardRig.shinL.rotation.x = 0.08;
+      this.guardRig.shinR.rotation.x = 0.08;
+      this.guardRig.armR.rotation.x = 0.18;
+      this.guardRig.armR.rotation.z = 0.06;
+      this.guardRig.forearmR.rotation.x = -0.35;
+      this.guardRig.armL.rotation.x = 0.16;
+      this.guardRig.armL.rotation.z = -0.06;
+      this.guardRig.forearmL.rotation.x = -0.35;
+    } else {
+      const breath = Math.sin(this.elapsed * 1.9);
+      this.guardRig.legL.rotation.x = 0;
+      this.guardRig.legR.rotation.x = 0;
+      this.guardRig.shinL.rotation.x = 0.02;
+      this.guardRig.shinR.rotation.x = 0.02;
+      this.guardRig.armR.rotation.x = this.guardMood === 'checking' ? -0.55 : 0.08 + breath * 0.03;
+      this.guardRig.armR.rotation.z = 0.09;
+      this.guardRig.forearmR.rotation.x = this.guardMood === 'checking' ? -0.78 : -0.32 + breath * 0.03;
+      this.guardRig.armL.rotation.x = this.ttsSpeaking ? -0.32 + Math.sin(this.elapsed * 5.2) * 0.16 : -0.04;
+      this.guardRig.armL.rotation.z = -0.09;
+      this.guardRig.forearmL.rotation.x = this.ttsSpeaking ? -0.68 + Math.cos(this.elapsed * 5.2) * 0.18 : -0.26;
     }
 
     // Flying coffee cup arc
@@ -1962,9 +2491,11 @@ export class PosRonda3DEngine {
         r.x += r.facing * r.speed * dt;
         r.walkDist += r.speed * dt;
         r.rig.group.rotation.y = r.facing > 0 ? Math.PI / 2 : -Math.PI / 2;
-        const pSwing = Math.sin(this.elapsed * 22) * 0.85;
+        const pSwing = Math.sin(this.elapsed * 22) * 0.78;
         r.rig.legL.rotation.x = pSwing;
         r.rig.legR.rotation.x = -pSwing;
+        r.rig.shinL.rotation.x = Math.max(0, -pSwing) * 0.85;
+        r.rig.shinR.rotation.x = Math.max(0, pSwing) * 0.85;
         r.rig.armL.rotation.x = -2.4 + pSwing * 0.4;
         r.rig.armR.rotation.x = -2.4 - pSwing * 0.4;
         r.rig.group.position.set(r.x, 0.04 + Math.abs(Math.sin(this.elapsed * 22)) * 0.14, r.z);
@@ -2024,11 +2555,13 @@ export class PosRonda3DEngine {
         }
       }
 
-      const wSwing = r.phase === 'waiting' ? 0 : Math.sin(r.walkDist * 4.2) * 0.55;
+      const wSwing = r.phase === 'waiting' ? 0 : Math.sin(r.walkDist * 4.2) * 0.48;
       r.rig.legL.rotation.x = wSwing;
       r.rig.legR.rotation.x = -wSwing;
-      r.rig.armL.rotation.x = -wSwing * 0.7;
-      r.rig.armR.rotation.x = wSwing * 0.7;
+      r.rig.shinL.rotation.x = r.phase === 'waiting' ? 0 : Math.max(0, -wSwing) * 0.68;
+      r.rig.shinR.rotation.x = r.phase === 'waiting' ? 0 : Math.max(0, wSwing) * 0.68;
+      r.rig.armL.rotation.x = -wSwing * 0.65;
+      r.rig.armR.rotation.x = wSwing * 0.65;
       r.rig.umbrella.visible = isRaining;
       r.rig.vipCrown.visible = this.vipUsernames.has(r.username.toLowerCase());
       r.rig.group.position.set(
@@ -2166,6 +2699,70 @@ export class PosRonda3DEngine {
       p.mesh.scale.setScalar(Math.max(0.05, 1 - p.life / p.maxLife));
     }
 
+    // Update 3D Sky Fireworks pool
+    for (const fw of this.fireworkPool) {
+      if (!fw.active) continue;
+      fw.life += dt;
+      if (fw.life >= fw.maxLife) {
+        fw.active = false;
+        fw.mesh.visible = false;
+        continue;
+      }
+      const prog = fw.life / fw.maxLife;
+      fw.vy -= 2.4 * dt;
+      fw.vx *= 1 - dt * 0.9;
+      fw.vz *= 1 - dt * 0.9;
+      fw.mesh.position.x += fw.vx * dt;
+      fw.mesh.position.y += fw.vy * dt;
+      fw.mesh.position.z += fw.vz * dt;
+      const mat = fw.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.max(0, 1 - prog);
+      fw.mesh.scale.setScalar(Math.max(0.15, (1 - prog * 0.7) * 1.35));
+    }
+
+    // Update 3D Patrol Car driving across foreground road with red/blue rotator
+    if (this.patrolActive) {
+      this.patrolX -= dt * 3.4;
+      this.patrolCar.group.position.x = this.patrolX;
+      for (const w of this.patrolCar.wheels) {
+        w.rotation.z += dt * 10.5;
+      }
+      const flashA = Math.sin(this.elapsed * 18) > 0;
+      this.patrolCar.rotatorLightRed.intensity = flashA ? 18 : 2;
+      this.patrolCar.rotatorLightBlue.intensity = flashA ? 2 : 18;
+      (this.patrolCar.rotatorRed.material as THREE.MeshBasicMaterial).color.setHex(
+        flashA ? 0xff4444 : 0x450a0a
+      );
+      (this.patrolCar.rotatorBlue.material as THREE.MeshBasicMaterial).color.setHex(
+        flashA ? 0x172554 : 0x60a5fa
+      );
+      if (this.patrolX < -10.5) {
+        this.patrolActive = false;
+        this.patrolCar.group.visible = false;
+      }
+    }
+
+    // Subtle Ramadan lantern sway
+    if (this.ramadanGroup.visible) {
+      this.ramadanGroup.children.forEach((child, idx) => {
+        if (idx % 3 === 1) {
+          child.rotation.y += dt * 0.9;
+        }
+      });
+    }
+
+    // Periodic dawn rooster & morning birds between 04:30 and 05:05
+    if (isDawnRoosterWindow(this.nightMinutes)) {
+      this.dawnRoosterTimer -= dt;
+      if (this.dawnRoosterTimer <= 0) {
+        this.dawnRoosterTimer = 9.5 + Math.random() * 4;
+        soundEngine.playRoosterCrow();
+        window.setTimeout(() => {
+          if (!this.disposed) soundEngine.playMorningBirds();
+        }, 1250);
+      }
+    }
+
     // Gentle living camera sway + Director Mode auto-focus + interactive drag peek + trauma shake
     this.camPeekX = THREE.MathUtils.damp(this.camPeekX, this.targetPeekX, 5, dt);
     this.camPeekY = THREE.MathUtils.damp(this.camPeekY, this.targetPeekY, 5, dt);
@@ -2173,7 +2770,23 @@ export class PosRonda3DEngine {
     let goalTargetX = this.baseCamTarget.x;
     let goalTargetY = this.baseCamTarget.y;
     let goalZoom = 0;
-    if (this.directorMode && !this.isDragging) {
+    let goalCamYOffset = 0;
+    if (this.cameraPreset === 'guard') {
+      goalTargetX = -1.15;
+      goalTargetY = 1.65;
+      goalZoom = -5.6;
+      goalCamYOffset = -0.6;
+    } else if (this.cameraPreset === 'gate') {
+      goalTargetX = 0.95;
+      goalTargetY = 2.15;
+      goalZoom = -3.8;
+      goalCamYOffset = -0.25;
+    } else if (this.cameraPreset === 'aerial') {
+      goalTargetX = 0.1;
+      goalTargetY = 2.0;
+      goalZoom = 2.6;
+      goalCamYOffset = 3.1;
+    } else if (this.directorMode && !this.isDragging) {
       if (isRaid) {
         goalTargetX = 0.0;
         goalTargetY = 2.65;
@@ -2206,8 +2819,8 @@ export class PosRonda3DEngine {
     const shakeY = (Math.random() - 0.5) * shakeAmt;
 
     this.camera.position.set(
-      this.baseCamPos.x + swayX + this.camPeekX + shakeX + (this.camFocusX - this.baseCamTarget.x) * 0.45,
-      this.baseCamPos.y + swayY + this.camPeekY + shakeY,
+      this.baseCamPos.x + swayX + this.camPeekX + shakeX + (this.camFocusX - this.baseCamTarget.x) * 0.55,
+      this.baseCamPos.y + goalCamYOffset + swayY + this.camPeekY + shakeY,
       this.baseCamPos.z + this.camFocusZoom
     );
     this.camera.lookAt(this.camFocusX + this.camPeekX * 0.18, this.camFocusY, this.camFocusZ);
@@ -2244,21 +2857,27 @@ export class PosRonda3DEngine {
         : 'translate3d(-999px,-999px,0)';
     }
 
-    this.projectToScreen(this.guardX, 2.38, this.guardZ, pt);
+    this.projectToScreen(this.guardX, 2.58, this.guardZ, pt);
     const guardAnchor = { ...pt };
     if (this.guardBubbleEl) {
       if (this.guardSpeech && pt.ok) {
-        const bx = Math.max(82, Math.min(containerW - 82, pt.sx));
+        const displaySpeech =
+          this.guardSpeech.length > 72
+            ? `${this.guardSpeech.slice(0, 69).trimEnd()}…`
+            : this.guardSpeech;
+        const bx = Math.max(106, Math.min(containerW - 106, pt.sx));
+        const estW = Math.min(186, this.estimateBubbleWidth(displaySpeech));
+        const estH = displaySpeech.length > 30 ? 38 : 26;
         stackItems.push({
           id: 'guard',
           x: bx,
           y: pt.sy,
-          width: this.estimateBubbleWidth(this.guardSpeech),
-          height: 26,
+          width: estW,
+          height: estH,
           priority: 3,
         });
         this.guardBubbleEl.classList.remove('hidden');
-        this.guardBubbleEl.textContent = this.guardSpeech;
+        this.guardBubbleEl.textContent = displaySpeech;
         this.guardBubbleEl.dataset.bx = String(bx);
       } else {
         this.guardBubbleEl.classList.add('hidden');

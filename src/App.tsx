@@ -1,10 +1,16 @@
 import { MessageSquareQuote, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BridgeGuideModal } from './components/BridgeGuideModal';
 import { StageHud } from './components/StageHud';
 import { TestingPanel } from './components/TestingPanel';
 import { TitleOverlay } from './components/TitleOverlay';
 import { PosRonda3DEngine } from './game/scene3d/engine3d';
-import { addEventIdIfNew, DEFAULT_LIVE_PRESETS } from './game/rules';
+import {
+  addEventIdIfNew,
+  buildGuardCommentReply,
+  DEFAULT_LIVE_PRESETS,
+  parseChatCommand,
+} from './game/rules';
 import { soundEngine } from './game/sound';
 import { ttsEngine, type TtsStatusSnapshot } from './game/tts';
 import type { TtsEngineMode, TtsVoice } from './game/ttsScripts';
@@ -51,7 +57,34 @@ const INITIAL_SNAPSHOT: ServerGameSnapshot = {
   },
   presets: DEFAULT_LIVE_PRESETS,
   activePoll: null,
+  activeTapWar: null,
+  activeQuiz: null,
   dawnReport: null,
+  posLevel: 0,
+  giftCombo: null,
+  hallOfFame: [
+    {
+      username: 'pak_rt_sultan',
+      nickname: 'Pak RT Sultan',
+      totalCoins: 120,
+      totalGifts: 1,
+      badge: 'Penjaga Kompleks',
+    },
+    {
+      username: 'mbak_siti_kos',
+      nickname: 'Siti Kos B',
+      totalCoins: 45,
+      totalGifts: 1,
+      badge: 'Warga Teladan',
+    },
+    {
+      username: 'mas_budi_ojol',
+      nickname: 'Budi Ojol',
+      totalCoins: 15,
+      totalGifts: 1,
+      badge: 'Warga Teladan',
+    },
+  ],
   leaderboard: [
     { username: 'pak_rt_sultan', nickname: 'Pak RT Sultan', coins: 120, lastGift: 'Topi Sultan' },
     { username: 'mbak_siti_kos', nickname: 'Siti Kos B', coins: 45, lastGift: 'Donat' },
@@ -86,6 +119,8 @@ export default function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [panelVisible, setPanelVisible] = useState(true);
   const [obsMode, setObsMode] = useState(false);
+  const [hofOpen, setHofOpen] = useState(false);
+  const [bridgeGuideOpen, setBridgeGuideOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [ambienceVolume, setAmbienceVolume] = useState<number>(() => readStoredAmbienceVolume());
   const [ttsState, setTtsState] = useState<TtsStatusSnapshot>(() => ttsEngine.getSnapshot());
@@ -103,6 +138,10 @@ export default function App() {
   const bannerTimerRef = useRef<number | null>(null);
   const bannerSeqRef = useRef(0);
   const guardSleepEndsAtRef = useRef(0);
+  const guardAutoReplyRef = useRef(true);
+  const guardNameRef = useRef('Pak Satpam');
+  const lastGuardReplyAtRef = useRef(0);
+  const lastUserReplyAtRef = useRef<Map<string, number>>(new Map());
 
   const showBanner = useCallback(
     (title: string, subtitle: string, accent: 'amber' | 'rose' | 'emerald' | 'sky') => {
@@ -145,6 +184,15 @@ export default function App() {
   useEffect(() => {
     ttsEngine.setProfanityFilter(snapshot.presets.profanityFilter);
   }, [snapshot.presets.profanityFilter]);
+
+  useEffect(() => {
+    engineRef.current?.setTtsSpeaking(ttsState.status === 'speaking');
+  }, [ttsState.status]);
+
+  useEffect(() => {
+    guardAutoReplyRef.current = snapshot.presets.guardAutoReply !== false;
+    guardNameRef.current = snapshot.presets.guardName || 'Pak Satpam';
+  }, [snapshot.presets.guardAutoReply, snapshot.presets.guardName]);
 
   // Mount Three.js 3D engine once
   useEffect(() => {
@@ -199,7 +247,51 @@ export default function App() {
             engineRef.current?.syncSnapshot(msg.snapshot);
             if (addEventIdIfNew(seenEventsRef.current, msg.event.id, 300)) {
               engineRef.current?.handleEvent(msg.event);
-              ttsEngine.handleEvent(msg.event, { wasSleeping });
+              const ev = msg.event;
+              const isChatCmd = ev.type === 'comment' && Boolean(parseChatCommand(ev.comment || ''));
+              if (ev.type === 'comment' && guardAutoReplyRef.current && !isChatCmd) {
+                const nowMs = Date.now();
+                const userKey = (ev.username || ev.nickname || 'warga').toLowerCase();
+                const lastUserMs = lastUserReplyAtRef.current.get(userKey) || 0;
+                const canReply =
+                  ttsEngine.isEnabled() &&
+                  nowMs - lastGuardReplyAtRef.current >= 2200 &&
+                  nowMs - lastUserMs >= 6000;
+                if (canReply) {
+                  lastGuardReplyAtRef.current = nowMs;
+                  lastUserReplyAtRef.current.set(userKey, nowMs);
+                  const nick = ev.nickname || ev.username || 'warga';
+                  const guardLabel = guardNameRef.current;
+                  void fetch('/api/guard-reply', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      nickname: nick,
+                      comment: ev.comment || 'Assalamualaikum pak',
+                    }),
+                  })
+                    .then((r) => r.json())
+                    .then((data: { ok?: boolean; reply?: string }) => {
+                      const replyText =
+                        data?.ok && data.reply
+                          ? data.reply
+                          : buildGuardCommentReply(ev.comment || '', nick, {
+                              guardName: guardLabel,
+                            });
+                      engineRef.current?.setGuardSpeech(replyText, 5.2);
+                      ttsEngine.speakGuardReply(replyText, guardLabel, nick);
+                    })
+                    .catch(() => {
+                      const fallback = buildGuardCommentReply(ev.comment || '', nick, {
+                        guardName: guardLabel,
+                      });
+                      engineRef.current?.setGuardSpeech(fallback, 5.2);
+                      ttsEngine.speakGuardReply(fallback, guardLabel, nick);
+                    });
+                }
+              } else if (!isChatCmd) {
+                ttsEngine.handleEvent(ev, { wasSleeping });
+              }
             }
           } else if (msg.type === 'milestone:reached') {
             guardSleepEndsAtRef.current = msg.snapshot.guardSleepEndsAt;
@@ -222,6 +314,53 @@ export default function App() {
             if (msg.poll?.resolved) {
               ttsEngine.speakPollResult(msg.poll);
             }
+          } else if (msg.type === 'tapwar:updated') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            if (msg.tapWar?.resolved) {
+              ttsEngine.speakTapWarResult(msg.tapWar);
+              showBanner(
+                msg.tapWar.won ? 'BERHASIL DITANGKAP!' : 'KABUR!',
+                msg.tapWar.won
+                  ? `${msg.tapWar.targetLabel} ketangkap (+20% energi)`
+                  : `${msg.tapWar.targetLabel} lolos!`,
+                msg.tapWar.won ? 'emerald' : 'rose'
+              );
+            }
+          } else if (msg.type === 'quiz:updated') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            if (msg.quiz?.resolved) {
+              ttsEngine.speakQuizResult(msg.quiz);
+              showBanner(
+                msg.quiz.winnerName ? `JUARA: ${msg.quiz.winnerName}!` : 'WAKTU KUIS HABIS!',
+                `Jawaban: ${msg.quiz.answerDisplay || '-'}`,
+                msg.quiz.winnerName ? 'emerald' : 'amber'
+              );
+            }
+          } else if (msg.type === 'patrol:spawn') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            engineRef.current?.triggerPatrolCar();
+            ttsEngine.speakPatrol(msg.triggerUser);
+            showBanner('PATROLI 3D MELINTAS!', `Pengamanan atas perintah ${msg.triggerUser}`, 'sky');
+          } else if (msg.type === 'fireworks:burst') {
+            engineRef.current?.triggerFireworks();
+          } else if (msg.type === 'command:triggered') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            engineRef.current?.triggerChatCommand(msg.command, msg.pantun);
+            ttsEngine.speakCommand(msg.command, msg.nickname, msg.pantun);
+            showBanner(
+              `!${msg.command.toUpperCase()}!`,
+              msg.pantun ? msg.pantun.slice(0, 56) + '…' : `Perintah dari ${msg.nickname}`,
+              'amber'
+            );
+          } else if (msg.type === 'combo:milestone') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            ttsEngine.speakCombo(msg.count, msg.triggerUser);
+            showBanner(`COMBO x${msg.count}!`, `Hype beruntun dari ${msg.triggerUser}!`, 'rose');
           } else if (msg.type === 'dawn:report') {
             setSnapshot(msg.snapshot);
             engineRef.current?.syncSnapshot(msg.snapshot);
@@ -503,8 +642,16 @@ export default function App() {
               weatherMode={snapshot.weatherMode}
               blackoutActive={snapshot.blackoutActive}
               activePoll={snapshot.activePoll}
+              activeTapWar={snapshot.activeTapWar}
+              activeQuiz={snapshot.activeQuiz}
               dawnReport={snapshot.dawnReport}
               onDismissDawnReport={handleDismissDawnReport}
+              posLevel={snapshot.posLevel}
+              giftCombo={snapshot.giftCombo}
+              tickerText={snapshot.presets.tickerText}
+              hallOfFame={snapshot.hallOfFame}
+              hallOfFameOpen={hofOpen}
+              onCloseHallOfFame={() => setHofOpen(false)}
               totalLikes={snapshot.totalLikes}
               nextMilestoneLikes={snapshot.nextMilestoneLikes}
               milestoneStep={snapshot.milestoneStep}
@@ -528,6 +675,8 @@ export default function App() {
               onSetTime={handleSetTime}
               blackoutActive={snapshot.blackoutActive}
               activePoll={snapshot.activePoll}
+              activeTapWar={snapshot.activeTapWar}
+              activeQuiz={snapshot.activeQuiz}
               presets={snapshot.presets}
               onUpdatePresets={handleUpdatePresets}
               onSoundboard={handleSoundboard}
@@ -549,6 +698,8 @@ export default function App() {
               onSimulate={handleSimulate}
               onConnectTikFinity={handleConnectTikFinity}
               onDisconnectTikFinity={handleDisconnectTikFinity}
+              onOpenHallOfFame={() => setHofOpen(true)}
+              onOpenBridgeGuide={() => setBridgeGuideOpen(true)}
             />
           </div>
         )}
@@ -590,6 +741,7 @@ export default function App() {
           </button>
         </div>
       )}
+      <BridgeGuideModal open={bridgeGuideOpen} onClose={() => setBridgeGuideOpen(false)} />
     </main>
   );
 }

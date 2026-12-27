@@ -1,13 +1,19 @@
 import type {
+  ChatCommandKind,
   DisturbanceType,
+  GiftComboState,
   GiftTier,
+  HallOfFameEntry,
   KtpInspection,
   LivePoll,
   LivePresets,
+  ScenarioPresetKind,
   SecurityStatus,
   SmallGiftEffect,
   SultanEntry,
+  TapWarState,
   TikTokGameEvent,
+  WeatherMode,
 } from './types';
 
 export const DEFAULT_LIVE_PRESETS: LivePresets = {
@@ -16,7 +22,297 @@ export const DEFAULT_LIVE_PRESETS: LivePresets = {
   defaultWeather: 'clear',
   profanityFilter: true,
   directorMode: true,
+  theme: 'normal',
+  boardMessage: '',
+  autoDemo: false,
+  tickerText: '',
+  guardName: 'Pak Satpam',
+  guardUniform: 'satpam',
+  cameraPreset: 'normal',
+  guardAutoReply: true,
 };
+
+export const PANTUN_BANK: readonly string[] = [
+  'Beli gorengan di simpang tiga, jangan lupa bawa uang receh. Ronda malam harus siaga, biar kompleks aman dan kece!',
+  'Minum kopi di pos ronda, angin malam berhembus pelan. Salam sapa buat semua warga, semoga rezeki selalu lancar jaya!',
+  'Ada kucing naik genteng, lihat bulan terang benderang. Jangan lewat sambil bengong, tunjukkan KTP biar tenang!',
+  'Jalan-jalan ke pasar baru, beli pisang goreng hangat. Buat warga yang lagi lembur, jaga kesehatan dan tetap semangat!',
+] as const;
+
+export function pickPantun(rng: () => number = Math.random): string {
+  const idx = Math.floor(Math.max(0, Math.min(0.9999, rng())) * PANTUN_BANK.length);
+  return PANTUN_BANK[idx];
+}
+
+export function parseChatCommand(comment: string): ChatCommandKind | null {
+  const norm = comment.trim().toLowerCase();
+  if (!norm.startsWith('!')) return null;
+  const cmd = norm.split(/\s+/)[0];
+  if (cmd === '!joget' || cmd === '!dance') return 'joget';
+  if (cmd === '!kopi' || cmd === '!ngopi') return 'kopi';
+  if (cmd === '!senter' || cmd === '!cek') return 'senter';
+  if (cmd === '!pantun') return 'pantun';
+  return null;
+}
+
+export function resolveHallOfFameBadge(totalCoins: number): string {
+  if (totalCoins >= 500) return 'Bos Ronda';
+  if (totalCoins >= 200) return 'Juragan Kopi';
+  if (totalCoins >= 80) return 'Penjaga Kompleks';
+  return 'Warga Teladan';
+}
+
+export function updateHallOfFame(
+  current: HallOfFameEntry[],
+  username: string,
+  nickname: string,
+  coins: number,
+  limit = 10,
+  avatarUrl?: string
+): HallOfFameEntry[] {
+  const cleanUser = username.trim() || 'warga_misterius';
+  const cleanCoins = Math.max(0, Math.floor(coins));
+  if (cleanCoins <= 0) return current.slice(0, limit);
+
+  const map = new Map<string, HallOfFameEntry>();
+  for (const e of current) {
+    map.set(e.username.toLowerCase(), { ...e });
+  }
+  const key = cleanUser.toLowerCase();
+  const prev = map.get(key);
+  if (prev) {
+    prev.totalCoins += cleanCoins;
+    prev.totalGifts += 1;
+    prev.nickname = nickname || prev.nickname;
+    prev.badge = resolveHallOfFameBadge(prev.totalCoins);
+    if (avatarUrl) prev.avatarUrl = avatarUrl;
+  } else {
+    map.set(key, {
+      username: cleanUser,
+      nickname: nickname || cleanUser,
+      totalCoins: cleanCoins,
+      totalGifts: 1,
+      badge: resolveHallOfFameBadge(cleanCoins),
+      avatarUrl,
+    });
+  }
+  return Array.from(map.values())
+    .sort((a, b) => b.totalCoins - a.totalCoins || a.username.localeCompare(b.username))
+    .slice(0, limit);
+}
+
+export function computePosLevel(shiftCoins: number, totalLikes: number): 0 | 1 | 2 | 3 {
+  const score = Math.max(0, shiftCoins) + Math.max(0, totalLikes) * 1.5;
+  if (score >= 450) return 3;
+  if (score >= 220) return 2;
+  if (score >= 90) return 1;
+  return 0;
+}
+
+export function nextGiftCombo(
+  current: GiftComboState | null,
+  username: string,
+  giftName: string,
+  now = Date.now(),
+  windowMs = 10_000
+): GiftComboState {
+  if (current && now < current.endsAt) {
+    return {
+      count: current.count + 1,
+      lastUser: username,
+      lastGift: giftName,
+      endsAt: now + windowMs,
+    };
+  }
+  return {
+    count: 1,
+    lastUser: username,
+    lastGift: giftName,
+    endsAt: now + windowMs,
+  };
+}
+
+export interface ScenarioConfig {
+  label: string;
+  nightMinutes: number;
+  weatherMode: WeatherMode;
+  presets: Partial<LivePresets>;
+  fireworks?: boolean;
+  patrol?: boolean;
+}
+
+export const SCENARIO_CONFIGS: Record<ScenarioPresetKind, ScenarioConfig> = {
+  start_live: {
+    label: 'Mulai Live',
+    nightMinutes: 23 * 60,
+    weatherMode: 'clear',
+    presets: {
+      theme: 'normal',
+      clockSpeed: 1,
+      cameraPreset: 'normal',
+      boardMessage: 'Selamat Datang di Ronda!',
+      tickerText: 'LIVE · Ketik "assalamualaikum" untuk lewat portal atau !joget / !pantun!',
+      autoDemo: true,
+    },
+  },
+  hype: {
+    label: 'Momen Hype',
+    nightMinutes: 0 * 60 + 30,
+    weatherMode: 'clear',
+    presets: {
+      theme: 'agustusan',
+      clockSpeed: 2,
+      cameraPreset: 'gate',
+      boardMessage: 'Ronda Hype! Tap Terus!',
+      tickerText: 'EVENT HYPE · Tap layar & kirim gift biar kembang api dan mobil patroli keluar!',
+    },
+    fireworks: true,
+    patrol: true,
+  },
+  sahur: {
+    label: 'Santai Sahur',
+    nightMinutes: 3 * 60 + 15,
+    weatherMode: 'clear',
+    presets: {
+      theme: 'ramadan',
+      clockSpeed: 1,
+      cameraPreset: 'normal',
+      boardMessage: 'Sahur Bareng RT 04!',
+      tickerText: 'SAHUR · Ketik !pantun atau !kopi sambil nunggu bedug sahur berbunyi!',
+      guardUniform: 'batik',
+    },
+  },
+  wrap_up: {
+    label: 'Tutup Shift',
+    nightMinutes: 4 * 60 + 42,
+    weatherMode: 'clear',
+    presets: {
+      theme: 'normal',
+      clockSpeed: 1,
+      cameraPreset: 'aerial',
+      boardMessage: 'Terima Kasih Warga RT 04!',
+      tickerText: 'SUBUH · Shift malam hampir selesai! Terima kasih semua warga & Top Sultan!',
+      autoDemo: false,
+    },
+    fireworks: true,
+  },
+};
+
+export interface QuizBankItem {
+  id: string;
+  question: string;
+  hint: string;
+  answerDisplay: string;
+  keywords: string[];
+}
+
+export const QUIZ_BANK: readonly QuizBankItem[] = [
+  {
+    id: 'q-nasgor',
+    question: 'Gerobak malam yang bunyinya tek-tek jual apa?',
+    hint: 'Pakai kecap & telur',
+    answerDisplay: 'Nasi Goreng',
+    keywords: ['nasi goreng', 'nasgor'],
+  },
+  {
+    id: 'q-kentongan',
+    question: 'Alat ronda dari bambu yang dipukul tung-tung?',
+    hint: 'Digantung di pos satpam',
+    answerDisplay: 'Kentongan',
+    keywords: ['kentongan', 'kentong', 'kenthongan'],
+  },
+  {
+    id: 'q-pocong',
+    question: 'Hantu lokal yang jalannya lompat-lompat?',
+    hint: 'Pakai kain putih',
+    answerDisplay: 'Pocong',
+    keywords: ['pocong', 'mumi'],
+  },
+  {
+    id: 'q-kopi',
+    question: 'Minuman hitam biar Pak Satpam nggak ngantuk?',
+    hint: 'Diseruput hangat-hangat',
+    answerDisplay: 'Kopi',
+    keywords: ['kopi', 'coffee', 'espresso'],
+  },
+  {
+    id: 'q-ayam',
+    question: 'Hewan berkokok jam subuh yang sering dimaling?',
+    hint: 'Kukuruyuk!',
+    answerDisplay: 'Ayam',
+    keywords: ['ayam', 'jago'],
+  },
+  {
+    id: 'q-senter',
+    question: 'Kalau kompleks mati lampu, Pak Satpam pakai apa?',
+    hint: 'Bisa menyorot jalan gelap',
+    answerDisplay: 'Senter',
+    keywords: ['senter', 'lampu senter', 'flashlight'],
+  },
+  {
+    id: 'q-ojol',
+    question: 'Driver jaket hijau yang suka lewat malam-malam?',
+    hint: 'Antar makanan & paket',
+    answerDisplay: 'Ojol',
+    keywords: ['ojol', 'ojek online', 'gojek', 'grab'],
+  },
+  {
+    id: 'q-ktp',
+    question: 'Kartu wajib yang dicek Pak Satpam di portal?',
+    hint: 'Ada foto & NIK',
+    answerDisplay: 'KTP',
+    keywords: ['ktp', 'identitas'],
+  },
+] as const;
+
+export function pickQuizQuestion(excludeId?: string, rng: () => number = Math.random): QuizBankItem {
+  const pool = excludeId ? QUIZ_BANK.filter((q) => q.id !== excludeId) : QUIZ_BANK;
+  const src = pool.length > 0 ? pool : QUIZ_BANK;
+  const idx = Math.floor(Math.max(0, Math.min(0.9999, rng())) * src.length);
+  return src[idx];
+}
+
+export function matchesQuizAnswer(comment: string, keywords: readonly string[]): boolean {
+  const norm = comment
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!norm) return false;
+  return keywords.some((kw) => norm.includes(kw.toLowerCase()));
+}
+
+export function matchesCatchKeyword(comment: string): boolean {
+  const norm = comment
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!norm) return false;
+  return /\b(tangkap|kejar|sergap|tahan|pegang)\b/.test(norm);
+}
+
+export function createTapWar(
+  kind: 'maling' | 'pocong',
+  now = Date.now(),
+  goal = 10,
+  durationMs = 10_000
+): TapWarState {
+  return {
+    id: `tw-${kind}-${now}`,
+    kind,
+    targetLabel: kind === 'maling' ? 'Maling Ayam' : 'Pocong Nyasar',
+    progress: 0,
+    goal: Math.max(3, Math.floor(goal)),
+    endsAt: now + Math.max(5000, durationMs),
+    resolved: false,
+  };
+}
+
+export function isDawnRoosterWindow(nightMinutes: number): boolean {
+  const m = ((Math.floor(nightMinutes) % 1440) + 1440) % 1440;
+  return m >= 4 * 60 + 30 && m <= 5 * 60 + 5;
+}
 
 const PROFANITY_LIST = [
   'anjing',
@@ -549,4 +845,134 @@ export function normalizeIncomingTikFinityPayload(
   }
 
   return null;
+}
+
+export interface GuardReplyContext {
+  guardName?: string;
+  weatherMode?: WeatherMode;
+  securityStatus?: SecurityStatus;
+  blackoutActive?: boolean;
+  isSleeping?: boolean;
+  isCoffee?: boolean;
+}
+
+function pickReply(lines: readonly string[], rng: () => number): string {
+  const idx = Math.floor(Math.max(0, Math.min(0.9999, rng())) * lines.length);
+  return lines[idx];
+}
+
+/** Smart contextual fallback reply in natural Indonesian Pak Satpam persona */
+export function buildGuardCommentReply(
+  rawComment: string,
+  nickname: string,
+  ctx: GuardReplyContext = {},
+  rng: () => number = Math.random
+): string {
+  const name = (nickname || 'warga').replace(/[@_]+/g, ' ').trim().slice(0, 22) || 'warga';
+  const guard = (ctx.guardName || 'Pak Satpam').trim().slice(0, 20) || 'Pak Satpam';
+  const text = (rawComment || '').toLowerCase();
+
+  if (ctx.blackoutActive) {
+    return pickReply(
+      [
+        `Waduh ${name}, listrik lagi padam nih! Bantu tap layar biar genset nyala!`,
+        `Sabar ya ${name}, lagi gelap gulita nih. Yuk ramaikan tap biar terang lagi!`,
+      ],
+      rng
+    );
+  }
+  if (/(assalam|salam|waalaik)/i.test(text)) {
+    return pickReply(
+      [
+        `Waalaikumsalam ${name}! Alhamdulillah kompleks aman, monggo masuk ya!`,
+        `Waalaikumsalam ${name}, selamat malam! ${guard} siap berjaga di portal.`,
+      ],
+      rng
+    );
+  }
+  if (/(halo|hai|hello|permisi|punten|spada|malam|met malam|selamat)/i.test(text)) {
+    return pickReply(
+      [
+        `Halo ${name}! Selamat malam, silakan lewat, jangan lupa salam ya!`,
+        `Eh ${name}! Malam ini kompleks tenang, monggo santai bareng di pos!`,
+      ],
+      rng
+    );
+  }
+  if (/(kopi|ngopi|teh|gorengan|makan|lapar|nasgor|mi|indomie|snack)/i.test(text)) {
+    return pickReply(
+      [
+        `Wah denger ${name} sebut itu jadi ngiler! Kopi di pos masih hangat nih!`,
+        `Asik ${name}! Kalau ada lebih, boleh dong titip ke pos ronda!`,
+      ],
+      rng
+    );
+  }
+  if (/(pocong|hantu|setan|kuntilanak|serem|takut|horor|angker)/i.test(text)) {
+    return pickReply(
+      [
+        `Tenang ${name}, ada ${guard} bawa kentongan! Pocong lewat langsung saya suruh lapor!`,
+        `Jangan takut ${name}, selama lampu pos terang, hantu juga males mampir!`,
+      ],
+      rng
+    );
+  }
+  if (/(maling|curi|rampok|bahaya|aman|razia)/i.test(text)) {
+    return ctx.securityStatus === 'Kacau'
+      ? `Siaga ${name}! Lagi ramai nih, bantu pantau depan portal ya!`
+      : `Aman terkendali ${name}! Mata ${guard} awas terus sampai subuh!`;
+  }
+  if (/(ngantuk|tidur|bobok|lelah|capek|begadang)/i.test(text)) {
+    return pickReply(
+      [
+        `Jangan tidur dulu ${name}! Temani ${guard} ngopi biar kuat sampai subuh!`,
+        `Sama ${name}, mata juga mulai berat nih. Ayo kirim kopi biar melek lagi!`,
+      ],
+      rng
+    );
+  }
+  if (/(hujan|gerimis|dingin|basah|petir|angin)/i.test(text)) {
+    return pickReply(
+      [
+        `Iya ${name}, malam ini adem banget! Jangan lupa pakai jaket atau payung ya!`,
+        `Hati-hati di jalan ${name}, aspal licin nih kalau lagi gerimis!`,
+      ],
+      rng
+    );
+  }
+  if (/(keren|mantap|ganteng|cakep|hebat|semangat|lucu|bagus|top)/i.test(text)) {
+    return pickReply(
+      [
+        `Wah makasih ${name}! Jadi makin semangat nih ${guard} jaga kompleks!`,
+        `Alhamdulillah, makasih pujiannya ${name}! Doain tetap sehat sampai subuh ya!`,
+      ],
+      rng
+    );
+  }
+  if (/(pantun|nyanyi|joget|goyang)/i.test(text)) {
+    return pickReply(
+      [
+        `Siap ${name}! Ketik seru seru seperti !joget atau !pantun biar langsung saya gas!`,
+        `Boleh banget ${name}! Tinggal komen !joget atau !pantun di kolom chat ya!`,
+      ],
+      rng
+    );
+  }
+  if (/(jam berapa|kapan|dimana|siapa|kenapa|gimana|berapa|apa|\?)/i.test(text)) {
+    return pickReply(
+      [
+        `Pertanyaan mantap ${name}! Yang jelas malam ini pos ronda Griya Asri selalu siap!`,
+        `Kalau soal itu, kata ${guard} tetap jaga keamanan dulu ya ${name}, biar tenang!`,
+      ],
+      rng
+    );
+  }
+  return pickReply(
+    [
+      `Siap ${name}! Pesan diterima jelas di pos ronda, makasih sudah mampir!`,
+      `Mantap ${name}! Salam hangat dari ${guard} dan Bang Hansip di portal!`,
+      `Oke ${name}, masuk catatan buku tamu ya! Tetap santai dan aman malam ini!`,
+    ],
+    rng
+  );
 }

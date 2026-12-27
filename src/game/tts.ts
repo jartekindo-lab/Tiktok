@@ -1,10 +1,16 @@
 import {
   buildBatchedLikeTtsItem,
   buildBlackoutTtsItem,
+  buildComboTtsItem,
+  buildCommandTtsItem,
   buildDawnReportTtsItem,
+  buildGuardReplyTtsItem,
   buildManualTtsItem,
   buildMilestoneTtsItem,
+  buildPatrolTtsItem,
   buildPollResultTtsItem,
+  buildQuizResultTtsItem,
+  buildTapWarResultTtsItem,
   buildTestTtsItem,
   buildTtsItemForEvent,
   enqueueTtsItem,
@@ -12,7 +18,14 @@ import {
   type TtsQueueItem,
   type TtsVoice,
 } from './ttsScripts';
-import type { DawnReport, LivePoll, TikTokGameEvent } from './types';
+import type {
+  ChatCommandKind,
+  DawnReport,
+  LivePoll,
+  LiveQuizState,
+  TapWarState,
+  TikTokGameEvent,
+} from './types';
 
 export interface TtsStatusSnapshot {
   enabled: boolean;
@@ -315,6 +328,38 @@ class RondaTtsEngine {
   speakDawnReport(report: DawnReport): void {
     if (!this.enabled || this.muted || typeof window === 'undefined') return;
     this.enqueue(buildDawnReportTtsItem(report));
+  }
+
+  speakTapWarResult(tapWar: TapWarState): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildTapWarResultTtsItem(tapWar));
+  }
+
+  speakQuizResult(quiz: LiveQuizState): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildQuizResultTtsItem(quiz));
+  }
+
+  speakPatrol(triggerUser: string): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildPatrolTtsItem(triggerUser));
+  }
+
+  speakCommand(command: ChatCommandKind, nickname: string, pantun?: string): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildCommandTtsItem(command, nickname, pantun));
+  }
+
+  speakCombo(count: number, triggerUser: string): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildComboTtsItem(count, triggerUser));
+  }
+
+  speakGuardReply(replyText: string, guardName = 'Pak Satpam', targetNickname = 'warga'): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    const item = buildGuardReplyTtsItem(replyText, guardName, targetNickname);
+    if (!item) return;
+    this.enqueue(item);
   }
 
   handleEvent(event: TikTokGameEvent, options: { wasSleeping?: boolean } = {}): void {

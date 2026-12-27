@@ -1,38 +1,50 @@
 import {
   BarChart3,
   BellRing,
+  Camera,
+  Car,
   CloudRain,
   Coffee,
   EyeOff,
+  Flame,
   Heart,
+  HelpCircle,
   MessageSquare,
   MessageSquareQuote,
   Monitor,
   Moon,
   Plug,
   RotateCcw,
+  Shirt,
   SkipForward,
   Sparkles,
   Square,
   Sunrise,
+  Swords,
+  Trophy,
   Unplug,
   Volume2,
   VolumeX,
   Zap,
   ZapOff,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { TtsStatusSnapshot } from '../game/tts';
 import type { TtsEngineMode, TtsVoice } from '../game/ttsScripts';
 import type {
+  CameraPreset,
   ClientSimulatePayload,
   DisturbanceType,
   EventFeedItem,
+  GuardUniform,
   LivePoll,
   LivePresets,
+  LiveQuizState,
   NightRecords,
   SmallGiftEffect,
   SoundboardEffect,
+  TapWarState,
+  VillageTheme,
   WeatherMode,
 } from '../game/types';
 
@@ -48,6 +60,8 @@ interface TestingPanelProps {
   onSetTime: (nightMinutes: number) => void;
   blackoutActive: boolean;
   activePoll: LivePoll | null;
+  activeTapWar: TapWarState | null;
+  activeQuiz: LiveQuizState | null;
   presets: LivePresets;
   onUpdatePresets: (partial: Partial<LivePresets>) => void;
   onSoundboard: (effect: SoundboardEffect) => void;
@@ -69,6 +83,8 @@ interface TestingPanelProps {
   onSimulate: (payload: ClientSimulatePayload) => Promise<void>;
   onConnectTikFinity: (url: string) => Promise<void>;
   onDisconnectTikFinity: () => Promise<void>;
+  onOpenHallOfFame: () => void;
+  onOpenBridgeGuide: () => void;
 }
 
 export function TestingPanel({
@@ -83,6 +99,8 @@ export function TestingPanel({
   onSetTime,
   blackoutActive,
   activePoll,
+  activeTapWar,
+  activeQuiz,
   presets,
   onUpdatePresets,
   onSoundboard,
@@ -104,6 +122,8 @@ export function TestingPanel({
   onSimulate,
   onConnectTikFinity,
   onDisconnectTikFinity,
+  onOpenHallOfFame,
+  onOpenBridgeGuide,
 }: TestingPanelProps) {
   const [activeTab, setActiveTab] = useState<'aksi' | 'live'>('aksi');
   const [customUser, setCustomUser] = useState('');
@@ -115,9 +135,24 @@ export function TestingPanel({
   const [pollQuestion, setPollQuestion] = useState('Warga ini boleh masuk?');
   const [pollOptA, setPollOptA] = useState('Boleh Masuk');
   const [pollOptB, setPollOptB] = useState('Suruh Pulang');
+  const [boardDraft, setBoardDraft] = useState(presets.boardMessage || '');
+  const [tickerDraft, setTickerDraft] = useState(presets.tickerText || '');
+  const [guardNameDraft, setGuardNameDraft] = useState(presets.guardName || 'Pak Satpam');
   const [bridgeInput, setBridgeInput] = useState(tikfinityUrl);
   const [bridgeMessage, setBridgeMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setBoardDraft(presets.boardMessage || '');
+  }, [presets.boardMessage]);
+
+  useEffect(() => {
+    setTickerDraft(presets.tickerText || '');
+  }, [presets.tickerText]);
+
+  useEffect(() => {
+    setGuardNameDraft(presets.guardName || 'Pak Satpam');
+  }, [presets.guardName]);
 
   if (!visible) return null;
 
@@ -491,18 +526,35 @@ export function TestingPanel({
             <MessageSquareQuote className="h-3.5 w-3.5 text-amber-300" />
             <span>Suara Narator (TTS)</span>
           </span>
-          <button
-            type="button"
-            onClick={onToggleTts}
-            aria-pressed={ttsState.enabled}
-            className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
-              ttsState.enabled
-                ? 'border-emerald-400/40 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70'
-                : 'border-white/15 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
-            }`}
-          >
-            {ttsState.enabled ? 'Aktif [T]' : 'Mati [T]'}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePresets({ guardAutoReply: !(presets.guardAutoReply !== false) })
+              }
+              aria-pressed={presets.guardAutoReply !== false}
+              className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                presets.guardAutoReply !== false
+                  ? 'border-amber-400/45 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                  : 'border-white/15 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+              }`}
+              title="Pak Satpam membalas komentar yang masuk dengan suara otomatis"
+            >
+              {presets.guardAutoReply !== false ? 'Balas Chat: ON' : 'Balas Chat: OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTts}
+              aria-pressed={ttsState.enabled}
+              className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                ttsState.enabled
+                  ? 'border-emerald-400/40 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70'
+                  : 'border-white/15 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {ttsState.enabled ? 'Aktif [T]' : 'Mati [T]'}
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-1.5">
@@ -685,9 +737,18 @@ export function TestingPanel({
             </button>
           )}
         </div>
-        <p className="text-[10.5px] leading-snug text-slate-400">
-          Webhook lokal: <span className="font-mono-num text-slate-200">POST /api/webhook/tikfinity</span>
-        </p>
+        <div className="flex items-center justify-between gap-2 text-[10.5px] leading-snug text-slate-400">
+          <span className="truncate">
+            Webhook: <span className="font-mono-num text-slate-200">/api/webhook/tikfinity</span>
+          </span>
+          <button
+            type="button"
+            onClick={onOpenBridgeGuide}
+            className="shrink-0 cursor-pointer rounded border border-amber-300/35 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/25"
+          >
+            Panduan Bridge
+          </button>
+        </div>
         {bridgeMessage && <p className="text-[10.5px] text-amber-300">{bridgeMessage}</p>}
       </form>
 
@@ -732,26 +793,88 @@ export function TestingPanel({
               <Volume2 className="h-3.5 w-3.5" />
               <span>Soundboard Instan</span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-4 gap-1.5">
               {(
                 [
-                  ['kentongan', 'Kentongan'],
+                  ['kentongan', 'Kentong'],
                   ['peluit', 'Peluit'],
                   ['tawa', 'Tawa'],
                   ['sirine', 'Sirine'],
                   ['gonggong', 'Anjing'],
                   ['guntur', 'Guntur'],
+                  ['bedug', 'Bedug'],
+                  ['kokok', 'Kokok'],
                 ] as const
               ).map(([effect, label]) => (
                 <button
                   key={effect}
                   type="button"
                   onClick={() => onSoundboard(effect)}
-                  className="cursor-pointer rounded-lg border border-white/12 bg-slate-800/90 px-2 py-2 text-[11px] font-semibold text-amber-100 transition-colors hover:border-amber-300/45 hover:bg-amber-500/20"
+                  className="cursor-pointer rounded-lg border border-white/12 bg-slate-800/90 px-1.5 py-1.5 text-[10.5px] font-semibold text-amber-100 transition-colors hover:border-amber-300/45 hover:bg-amber-500/20"
                 >
                   {label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Mini-Game & Special 3D Events */}
+          <div className="flex flex-col gap-1.5 rounded-xl border border-violet-300/25 bg-violet-950/25 p-2.5">
+            <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-violet-200 uppercase">
+              <span className="flex items-center gap-1.5">
+                <HelpCircle className="h-3.5 w-3.5" />
+                Mini-Game & Event 3D
+              </span>
+              {activeQuiz && !activeQuiz.resolved && (
+                <span className="font-mono-num text-[10px] text-emerald-300">KUIS</span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'quiz_start' })}
+                className="cursor-pointer rounded-lg border border-violet-400/40 bg-violet-600/30 py-1.5 text-[11px] font-semibold text-violet-100 hover:bg-violet-500/40"
+              >
+                Mulai Kuis
+              </button>
+              <button
+                type="button"
+                disabled={busy || !activeQuiz || Boolean(activeQuiz.resolved)}
+                onClick={() => trigger({ action: 'quiz_end' })}
+                className="cursor-pointer rounded-lg border border-amber-300/35 bg-amber-500/20 py-1.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
+              >
+                Akhiri Kuis
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={busy || !activeTapWar || Boolean(activeTapWar.resolved)}
+                onClick={() => trigger({ action: 'tapwar_tap' })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-amber-400/35 bg-amber-900/50 py-1.5 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-800/60 disabled:opacity-40"
+              >
+                <Swords className="h-3 w-3" />
+                <span>+2 Tap</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'patrol' })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-sky-400/35 bg-sky-900/55 py-1.5 text-[10.5px] font-semibold text-sky-100 hover:bg-sky-800/70"
+              >
+                <Car className="h-3 w-3" />
+                <span>Patroli</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'fireworks' })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-rose-400/35 bg-rose-900/55 py-1.5 text-[10.5px] font-semibold text-rose-100 hover:bg-rose-800/70"
+              >
+                <Flame className="h-3 w-3" />
+                <span>Kbg Api</span>
+              </button>
             </div>
           </div>
 
@@ -837,20 +960,142 @@ export function TestingPanel({
             </div>
           </div>
 
-          {/* Shift Subuh report preview */}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => trigger({ action: 'dawn_report' })}
-            className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/35 bg-amber-950/45 py-2 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-900/55"
-          >
-            <Sunrise className="h-4 w-4 text-amber-300" />
-            <span>Lihat Rekap Subuh (05:00)</span>
-          </button>
+          {/* One-Click Live Scenario Presets */}
+          <div className="flex flex-col gap-1.5 rounded-xl border border-amber-300/25 bg-amber-950/25 p-2.5">
+            <div className="text-[11px] font-bold tracking-wider text-amber-200 uppercase">
+              Skenario Cepat 1-Klik
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  ['start_live', 'Mulai Live'],
+                  ['hype', 'Momen Hype'],
+                  ['sahur', 'Santai Sahur'],
+                  ['wrap_up', 'Tutup Shift'],
+                ] as const
+              ).map(([sc, label]) => (
+                <button
+                  key={sc}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => trigger({ action: 'scenario', scenario: sc })}
+                  className="cursor-pointer rounded-lg border border-amber-300/30 bg-slate-900/80 py-1.5 text-[10.5px] font-semibold text-amber-100 transition-colors hover:bg-amber-500/25 disabled:opacity-50"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Chat Commands quick trigger */}
+          <div className="flex flex-col gap-1.5 rounded-xl border border-emerald-300/25 bg-emerald-950/25 p-2.5">
+            <div className="text-[11px] font-bold tracking-wider text-emerald-200 uppercase">
+              Perintah Chat Penonton
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  ['joget', '!joget'],
+                  ['kopi', '!kopi'],
+                  ['senter', '!senter'],
+                  ['pantun', '!pantun'],
+                ] as const
+              ).map(([cmd, label]) => (
+                <button
+                  key={cmd}
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    trigger({
+                      action: 'chat_command',
+                      command: cmd,
+                      username: customUser || undefined,
+                    })
+                  }
+                  className="cursor-pointer rounded-lg border border-emerald-400/30 bg-slate-900/80 py-1.5 font-mono-num text-[10.5px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-50"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Shift Subuh report + Hall of Fame */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => trigger({ action: 'dawn_report' })}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-950/45 py-2 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-900/55"
+            >
+              <Sunrise className="h-3.5 w-3.5 text-amber-300" />
+              <span>Rekap Subuh</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenHallOfFame}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300/35 bg-slate-900/80 py-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-amber-500/20"
+            >
+              <Trophy className="h-3.5 w-3.5 text-amber-300" />
+              <span>Hall of Fame</span>
+            </button>
+          </div>
 
           {/* Persistent Live Presets */}
           <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-slate-900/65 p-2.5 text-[11px]">
             <div className="font-bold tracking-wider text-slate-300 uppercase">Preset Live</div>
+            <div className="flex flex-col gap-1">
+              <span className="text-slate-300">Tema Kompleks</span>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    ['normal', 'Biasa'],
+                    ['agustusan', '17an'],
+                    ['ramadan', 'Ramadan'],
+                    ['kliwon', 'Kliwon'],
+                  ] as ReadonlyArray<[VillageTheme, string]>
+                ).map(([themeVal, label]) => (
+                  <button
+                    key={themeVal}
+                    type="button"
+                    onClick={() => onUpdatePresets({ theme: themeVal })}
+                    className={`cursor-pointer rounded px-1.5 py-1 text-[10px] font-semibold ${
+                      presets.theme === themeVal
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onUpdatePresets({ boardMessage: boardDraft.trim().slice(0, 44) });
+              }}
+              className="flex flex-col gap-1"
+            >
+              <span className="text-slate-300">Pesan Papan RT 3D</span>
+              <div className="flex gap-1">
+                <input
+                  type="text"
+                  value={boardDraft}
+                  onChange={(e) => setBoardDraft(e.target.value)}
+                  maxLength={44}
+                  aria-label="Pesan papan pengumuman RT"
+                  placeholder="misal: Sahur bareng jam 03:00!"
+                  className="min-w-0 flex-1 rounded-lg border border-white/12 bg-slate-950/80 px-2 py-1 text-[10.5px] text-white placeholder:text-slate-500 focus:border-emerald-400/70 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="cursor-pointer rounded-lg border border-emerald-400/35 bg-emerald-950/70 px-2 py-1 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-900/70"
+                >
+                  Pasang
+                </button>
+              </div>
+            </form>
             <div className="flex items-center justify-between">
               <span className="text-slate-300">Kecepatan Jam</span>
               <div className="flex gap-1">
@@ -913,6 +1158,122 @@ export function TestingPanel({
                 ))}
               </div>
             </div>
+            <div className="flex flex-col gap-1">
+              <span className="flex items-center gap-1 text-slate-300">
+                <Camera className="h-3 w-3 text-sky-300" />
+                Sudut Kamera
+              </span>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    ['normal', 'Normal'],
+                    ['guard', 'Satpam'],
+                    ['gate', 'Gerbang'],
+                    ['aerial', 'Atas'],
+                  ] as ReadonlyArray<[CameraPreset, string]>
+                ).map(([cam, label]) => (
+                  <button
+                    key={cam}
+                    type="button"
+                    onClick={() => onUpdatePresets({ cameraPreset: cam })}
+                    className={`cursor-pointer rounded px-1.5 py-1 text-[10px] font-semibold ${
+                      presets.cameraPreset === cam
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="flex items-center gap-1 text-slate-300">
+                <Shirt className="h-3 w-3 text-amber-300" />
+                Seragam &amp; Nama Satpam
+              </span>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    ['satpam', 'Biru'],
+                    ['hansip', 'Hansip'],
+                    ['batik', 'Batik'],
+                    ['santai', 'Santai'],
+                  ] as ReadonlyArray<[GuardUniform, string]>
+                ).map(([u, label]) => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => onUpdatePresets({ guardUniform: u })}
+                    className={`cursor-pointer rounded px-1.5 py-1 text-[10px] font-semibold ${
+                      presets.guardUniform === u
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onUpdatePresets({ guardName: guardNameDraft.trim().slice(0, 20) || 'Pak Satpam' });
+                }}
+                className="flex gap-1"
+              >
+                <input
+                  type="text"
+                  value={guardNameDraft}
+                  onChange={(e) => setGuardNameDraft(e.target.value)}
+                  maxLength={20}
+                  aria-label="Nama satpam custom"
+                  placeholder="Nama satpam..."
+                  className="min-w-0 flex-1 rounded-lg border border-white/12 bg-slate-950/80 px-2 py-1 text-[10.5px] text-white placeholder:text-slate-500 focus:border-amber-400/70 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="cursor-pointer rounded-lg border border-amber-300/35 bg-amber-500/20 px-2 py-1 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                >
+                  Ubah
+                </button>
+              </form>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onUpdatePresets({ tickerText: tickerDraft.trim().slice(0, 120) });
+              }}
+              className="flex flex-col gap-1"
+            >
+              <span className="text-slate-300">Running Text Ticker</span>
+              <div className="flex gap-1">
+                <input
+                  type="text"
+                  value={tickerDraft}
+                  onChange={(e) => setTickerDraft(e.target.value)}
+                  maxLength={120}
+                  aria-label="Teks berita berjalan RT"
+                  placeholder="Kosongkan untuk menyembunyikan..."
+                  className="min-w-0 flex-1 rounded-lg border border-white/12 bg-slate-950/80 px-2 py-1 text-[10.5px] text-white placeholder:text-slate-500 focus:border-rose-400/70 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="cursor-pointer rounded-lg border border-rose-400/35 bg-rose-950/70 px-2 py-1 text-[10px] font-semibold text-rose-100 hover:bg-rose-900/70"
+                >
+                  Simpan
+                </button>
+              </div>
+            </form>
+            <label className="flex cursor-pointer items-center justify-between">
+              <span className="text-slate-300">Auto-Demo (Pengisi Sepi)</span>
+              <input
+                type="checkbox"
+                checked={presets.autoDemo}
+                onChange={(e) => onUpdatePresets({ autoDemo: e.target.checked })}
+                className="h-4 w-4 cursor-pointer accent-amber-400"
+              />
+            </label>
             <label className="flex cursor-pointer items-center justify-between">
               <span className="text-slate-300">Filter Kata Kasar TTS</span>
               <input

@@ -117,6 +117,8 @@ export interface RondaTextures {
   woodMap: THREE.CanvasTexture;
   woodNormal: THREE.DataTexture;
   sarungMap: THREE.CanvasTexture;
+  uniformWeaveMap: THREE.CanvasTexture;
+  batikMap: THREE.CanvasTexture;
   barrierMap: THREE.CanvasTexture;
   posSignMap: THREE.CanvasTexture;
   laporSignMap: THREE.CanvasTexture;
@@ -457,6 +459,90 @@ export function createRondaTextures(maxAnisotropy: number): RondaTextures {
   }
   const sarungMap = finalizeColorTex(srCan, aniso, 2, 2);
 
+  // 6b. Subtle twill weave texture for guard uniforms (satpam / hansip / santai)
+  const [uwCan, uwCtx] = makeCanvas(256, 256);
+  uwCtx.fillStyle = '#e5e7eb';
+  uwCtx.fillRect(0, 0, 256, 256);
+  uwCtx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+  uwCtx.lineWidth = 1.5;
+  for (let i = -256; i < 512; i += 6) {
+    uwCtx.beginPath();
+    uwCtx.moveTo(i, 0);
+    uwCtx.lineTo(i + 256, 256);
+    uwCtx.stroke();
+  }
+  uwCtx.strokeStyle = 'rgba(15, 23, 42, 0.16)';
+  uwCtx.lineWidth = 1;
+  for (let i = -256; i < 512; i += 6) {
+    uwCtx.beginPath();
+    uwCtx.moveTo(i + 3, 0);
+    uwCtx.lineTo(i + 259, 256);
+    uwCtx.stroke();
+  }
+  // Subtle micro-grain for cotton/poly cloth feel
+  for (let i = 0; i < 900; i++) {
+    const gx = (i * 53) % 256;
+    const gy = (i * 97) % 256;
+    uwCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+    uwCtx.fillRect(gx, gy, 2, 2);
+  }
+  const uniformWeaveMap = finalizeColorTex(uwCan, aniso, 2, 2);
+
+  // 6c. Indonesian batik motif (warm maroon base with golden-ochre kawung & parang accents)
+  const [btCan, btCtx] = makeCanvas(256, 256);
+  btCtx.fillStyle = '#5c1d11';
+  btCtx.fillRect(0, 0, 256, 256);
+  // Soft woven undertone
+  btCtx.strokeStyle = 'rgba(251, 191, 36, 0.16)';
+  btCtx.lineWidth = 2;
+  for (let i = -256; i < 512; i += 32) {
+    btCtx.beginPath();
+    btCtx.moveTo(i, 0);
+    btCtx.lineTo(i + 256, 256);
+    btCtx.stroke();
+  }
+  // Repeating Kawung four-petal rosettes + center dots
+  const drawKawung = (cx: number, cy: number, r: number) => {
+    btCtx.save();
+    btCtx.translate(cx, cy);
+    for (let k = 0; k < 4; k++) {
+      btCtx.rotate(Math.PI / 2);
+      btCtx.fillStyle = k % 2 === 0 ? '#d97706' : '#b45309';
+      btCtx.beginPath();
+      btCtx.ellipse(r * 0.56, 0, r * 0.48, r * 0.27, 0, 0, Math.PI * 2);
+      btCtx.fill();
+      btCtx.strokeStyle = '#fef3c7';
+      btCtx.lineWidth = 1.4;
+      btCtx.stroke();
+      btCtx.fillStyle = '#451a03';
+      btCtx.beginPath();
+      btCtx.arc(r * 0.72, 0, r * 0.08, 0, Math.PI * 2);
+      btCtx.fill();
+    }
+    btCtx.fillStyle = '#fde68a';
+    btCtx.beginPath();
+    btCtx.arc(0, 0, r * 0.18, 0, Math.PI * 2);
+    btCtx.fill();
+    btCtx.restore();
+  };
+  for (let y = 0; y <= 256; y += 64) {
+    for (let x = 0; x <= 256; x += 64) {
+      drawKawung(x, y, 22);
+      drawKawung(x + 32, y + 32, 16);
+    }
+  }
+  // Subtle diagonal dotted parang ribbons between rosettes
+  btCtx.fillStyle = 'rgba(254, 243, 199, 0.42)';
+  for (let y = 0; y < 256; y += 64) {
+    for (let x = 0; x < 256; x += 64) {
+      btCtx.beginPath();
+      btCtx.arc(x + 32, y + 4, 2.5, 0, Math.PI * 2);
+      btCtx.arc(x + 4, y + 32, 2.5, 0, Math.PI * 2);
+      btCtx.fill();
+    }
+  }
+  const batikMap = finalizeColorTex(btCan, aniso, 2, 2);
+
   // 7. Red-white diagonal portal barrier stripe texture
   const [bCan, bCtx] = makeCanvas(512, 64);
   bCtx.fillStyle = '#f8fafc';
@@ -696,6 +782,8 @@ export function createRondaTextures(maxAnisotropy: number): RondaTextures {
     woodMap,
     woodNormal,
     sarungMap,
+    uniformWeaveMap,
+    batikMap,
     barrierMap,
     posSignMap,
     laporSignMap,
@@ -728,6 +816,8 @@ export function createRondaTextures(maxAnisotropy: number): RondaTextures {
     woodMap,
     woodNormal,
     sarungMap,
+    uniformWeaveMap,
+    batikMap,
     barrierMap,
     posSignMap,
     laporSignMap,

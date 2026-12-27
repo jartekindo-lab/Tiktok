@@ -10,6 +10,16 @@ export type DisturbanceType = 'cats' | 'nasgor' | 'pocong' | 'maling' | 'brong';
 
 export type WeatherMode = 'clear' | 'rain';
 
+export type VillageTheme = 'normal' | 'agustusan' | 'ramadan' | 'kliwon';
+
+export type GuardUniform = 'satpam' | 'hansip' | 'batik' | 'santai';
+
+export type CameraPreset = 'normal' | 'guard' | 'gate' | 'aerial';
+
+export type ChatCommandKind = 'joget' | 'kopi' | 'senter' | 'pantun';
+
+export type ScenarioPresetKind = 'start_live' | 'hype' | 'sahur' | 'wrap_up';
+
 export type ResidentOutfit = 'ojol' | 'sarung' | 'daster' | 'hoodie' | 'kaos';
 
 export type KtpStatusKind = 'ok' | 'missing' | 'expired' | 'cod' | 'lembur';
@@ -28,6 +38,22 @@ export interface SultanEntry {
   coins: number;
   lastGift: string;
   avatarUrl?: string;
+}
+
+export interface HallOfFameEntry {
+  username: string;
+  nickname: string;
+  totalCoins: number;
+  totalGifts: number;
+  badge: string;
+  avatarUrl?: string;
+}
+
+export interface GiftComboState {
+  count: number;
+  lastUser: string;
+  lastGift: string;
+  endsAt: number;
 }
 
 export interface EventFeedItem {
@@ -89,12 +115,41 @@ export interface DawnReport {
   generatedAt: number;
 }
 
+export interface TapWarState {
+  id: string;
+  targetLabel: string;
+  kind: 'maling' | 'pocong';
+  progress: number;
+  goal: number;
+  endsAt: number;
+  resolved?: boolean;
+  won?: boolean;
+}
+
+export interface LiveQuizState {
+  id: string;
+  question: string;
+  hint?: string;
+  endsAt: number;
+  resolved?: boolean;
+  winnerName?: string;
+  answerDisplay?: string;
+}
+
 export interface LivePresets {
   clockSpeed: 1 | 2 | 4;
   milestoneStep: 25 | 50 | 100;
   defaultWeather: WeatherMode;
   profanityFilter: boolean;
   directorMode: boolean;
+  theme: VillageTheme;
+  boardMessage: string;
+  autoDemo: boolean;
+  tickerText: string;
+  guardName: string;
+  guardUniform: GuardUniform;
+  cameraPreset: CameraPreset;
+  guardAutoReply: boolean;
 }
 
 export type SoundboardEffect =
@@ -103,7 +158,9 @@ export type SoundboardEffect =
   | 'tawa'
   | 'sirine'
   | 'gonggong'
-  | 'guntur';
+  | 'guntur'
+  | 'bedug'
+  | 'kokok';
 
 export interface ServerGameSnapshot {
   nightMinutes: number; // Minutes since 00:00, starts at 23*60 = 1380
@@ -121,7 +178,12 @@ export interface ServerGameSnapshot {
   records: NightRecords;
   presets: LivePresets;
   activePoll: LivePoll | null;
+  activeTapWar: TapWarState | null;
+  activeQuiz: LiveQuizState | null;
   dawnReport: DawnReport | null;
+  posLevel: number; // 0..3 visual upgrade level for pos ronda
+  giftCombo: GiftComboState | null;
+  hallOfFame: HallOfFameEntry[];
   leaderboard: SultanEntry[];
   recentEvents: EventFeedItem[];
   tikfinityConnected: boolean;
@@ -153,6 +215,39 @@ export type ServerWsMessage =
       snapshot: ServerGameSnapshot;
     }
   | {
+      type: 'tapwar:updated';
+      tapWar: TapWarState | null;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
+      type: 'quiz:updated';
+      quiz: LiveQuizState | null;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
+      type: 'patrol:spawn';
+      triggerUser: string;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
+      type: 'fireworks:burst';
+      reason: string;
+    }
+  | {
+      type: 'command:triggered';
+      command: ChatCommandKind;
+      username: string;
+      nickname: string;
+      pantun?: string;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
+      type: 'combo:milestone';
+      count: number;
+      triggerUser: string;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
       type: 'dawn:report';
       report: DawnReport;
       snapshot: ServerGameSnapshot;
@@ -178,6 +273,13 @@ export interface ClientSimulatePayload {
     | 'poll_start'
     | 'poll_vote'
     | 'poll_end'
+    | 'tapwar_tap'
+    | 'quiz_start'
+    | 'quiz_end'
+    | 'patrol'
+    | 'fireworks'
+    | 'chat_command'
+    | 'scenario'
     | 'presets'
     | 'dawn_report'
     | 'dismiss_dawn_report'
@@ -186,6 +288,8 @@ export interface ClientSimulatePayload {
   comment?: string;
   smallEffect?: SmallGiftEffect;
   disturbance?: DisturbanceType;
+  command?: ChatCommandKind;
+  scenario?: ScenarioPresetKind;
   weatherMode?: WeatherMode;
   nightMinutes?: number;
   keepLeaderboard?: boolean;

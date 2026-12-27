@@ -3,10 +3,17 @@ import assert from 'node:assert/strict';
 import {
   buildBatchedLikeTtsItem,
   buildBlackoutTtsItem,
+  buildComboTtsItem,
+  buildCommandTtsItem,
   buildDawnReportTtsItem,
+  buildGuardReplyTtsItem,
   buildManualTtsItem,
   buildMilestoneTtsItem,
+  buildPatrolTtsItem,
   buildPollResultTtsItem,
+  buildQuizResultTtsItem,
+  buildTapWarResultTtsItem,
+  buildTestTtsItem,
   buildTtsItemForEvent,
   enqueueTtsItem,
   sanitizeForSpeech,
@@ -253,4 +260,75 @@ test('blackout, poll, dawn report TTS and profanity filter work cleanly', () => 
   assert.ok(censored);
   assert.ok(!/kampret/i.test(censored.text));
 });
+
+test('tap war, quiz result, and patrol TTS scripts generate lively Indonesian copy', () => {
+  const won = buildTapWarResultTtsItem({
+    id: 'tw1',
+    kind: 'maling',
+    targetLabel: 'Maling Ayam',
+    progress: 10,
+    goal: 10,
+    endsAt: 0,
+    resolved: true,
+    won: true,
+  });
+  assert.equal(won.priority, 'high');
+  assert.match(won.text, /ditangkap|berhasil/i);
+
+  const lost = buildTapWarResultTtsItem({
+    id: 'tw2',
+    kind: 'pocong',
+    targetLabel: 'Pocong Nyasar',
+    progress: 4,
+    goal: 10,
+    endsAt: 0,
+    resolved: true,
+    won: false,
+  });
+  assert.match(lost.text, /kabur|lolos|gagal/i);
+
+  const quizWin = buildQuizResultTtsItem({
+    id: 'q1',
+    question: 'Tebak?',
+    hint: 'Hint',
+    answerDisplay: 'Bantal',
+    endsAt: 0,
+    resolved: true,
+    winnerName: 'Siti',
+  });
+  assert.equal(quizWin.priority, 'high');
+  assert.match(quizWin.text, /Siti/);
+  assert.match(quizWin.text, /Bantal/);
+
+  const patrol = buildPatrolTtsItem('Pak RT');
+  assert.equal(patrol.priority, 'high');
+  assert.match(patrol.text, /patroli/i);
+  assert.match(patrol.text, /Pak RT/);
+});
+
+test('chat command and gift combo TTS items produce expressive Indonesian copy', () => {
+  const dance = buildCommandTtsItem('joget', 'Budi');
+  assert.match(dance.text, /joget|goyang/i);
+  assert.match(dance.text, /Budi/);
+
+  const pantun = buildCommandTtsItem('pantun', 'Siti', 'Minum kopi di pos ronda!');
+  assert.match(pantun.text, /Siti/);
+  assert.match(pantun.text, /kopi/i);
+
+  const combo = buildComboTtsItem(4, 'Pak RT');
+  assert.equal(combo.priority, 'high');
+  assert.match(combo.text, /combo 4/i);
+  assert.match(combo.speakerLabel, /x4/);
+});
+
+test('buildGuardReplyTtsItem creates Pak Satpam voice reply item', () => {
+  const item = buildGuardReplyTtsItem('Waalaikumsalam Budi! Aman terkendali!', 'Pak Darto', 'Budi');
+  assert.ok(item);
+  assert.equal(item.voice, 'Charon');
+  assert.equal(item.priority, 'normal');
+  assert.equal(item.speakerLabel, 'Pak Darto → Budi');
+  assert.match(item.text, /Waalaikumsalam Budi/);
+  assert.equal(buildGuardReplyTtsItem('   '), null);
+});
+
 

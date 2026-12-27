@@ -1,5 +1,12 @@
 import { censorProfanity } from './rules';
-import type { DawnReport, LivePoll, TikTokGameEvent } from './types';
+import type {
+  ChatCommandKind,
+  DawnReport,
+  LivePoll,
+  LiveQuizState,
+  TapWarState,
+  TikTokGameEvent,
+} from './types';
 
 export type TtsEngineMode = 'gemini' | 'browser';
 export type TtsVoice = 'Charon' | 'Puck' | 'Kore' | 'Fenrir' | 'Zephyr';
@@ -216,6 +223,138 @@ export function buildDawnReportTtsItem(report: DawnReport): TtsQueueItem {
     priority: 'high',
     delayMs: 220,
     rate: 1.0,
+    pitch: 0.94,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildTapWarResultTtsItem(tapWar: TapWarState): TtsQueueItem {
+  return {
+    id: `tts-tw-${tapWar.id}-${Date.now()}`,
+    text: tapWar.won
+      ? `Mantap warga! ${tapWar.targetLabel} berhasil ditangkap! Kembang api nyala dan energi portal bertambah!`
+      : `Yah! ${tapWar.targetLabel} keburu kabur! Lain kali lebih kompak ya warga!`,
+    speakerLabel: tapWar.won ? 'Tertangkap!' : 'Kabur!',
+    voice: tapWar.won ? 'Fenrir' : 'Charon',
+    style: tapWar.won
+      ? 'Excited, triumphant Indonesian host cheering a neighborhood team victory'
+      : 'Playfully disappointed Indonesian security guard watching a funny culprit escape',
+    priority: 'high',
+    delayMs: 120,
+    rate: 1.08,
+    pitch: tapWar.won ? 1.06 : 0.92,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildQuizResultTtsItem(quiz: LiveQuizState): TtsQueueItem {
+  const winner = quiz.winnerName ? sanitizeForSpeech(quiz.winnerName, 26) : '';
+  return {
+    id: `tts-quiz-${quiz.id}-${Date.now()}`,
+    text: winner
+      ? `Benar sekali! ${winner} paling cepat menjawab ${quiz.answerDisplay || ''}! Dapat bonus koin Sultan!`
+      : `Waktu kuis habis! Jawabannya adalah ${quiz.answerDisplay || 'rahasia'}!`,
+    speakerLabel: 'Kuis Ronda',
+    voice: 'Puck',
+    style: 'Lively, cheerful Indonesian quiz host celebrating the fastest correct answer',
+    priority: 'high',
+    delayMs: 120,
+    rate: 1.06,
+    pitch: 1.05,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildPatrolTtsItem(triggerUser: string): TtsQueueItem {
+  const clean = sanitizeForSpeech(triggerUser || 'warga', 26) || 'warga';
+  return {
+    id: `tts-patrol-${Date.now()}`,
+    text: `Perhatian! Mobil patroli malam melintas di depan pos berkat ${clean}! Kembang api Sultan menyala!`,
+    speakerLabel: 'Patroli!',
+    voice: 'Fenrir',
+    style: 'Energetic, dramatic Indonesian announcer welcoming a flashing police patrol car',
+    priority: 'high',
+    delayMs: 160,
+    rate: 1.08,
+    pitch: 1.04,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildCommandTtsItem(
+  command: ChatCommandKind,
+  nickname: string,
+  pantun?: string
+): TtsQueueItem {
+  const clean = sanitizeForSpeech(nickname || 'warga', 24) || 'warga';
+  if (command === 'pantun' && pantun) {
+    return {
+      id: `tts-cmd-pantun-${Date.now()}`,
+      text: `Pantun kiriman ${clean}. ${sanitizeForSpeech(pantun, 180)}`,
+      speakerLabel: 'Pantun Ronda',
+      voice: 'Charon',
+      style: 'Warm, cheerful, slightly rhythmic Indonesian guard reciting a fun pantun',
+      priority: 'normal',
+      delayMs: 100,
+      rate: 1.02,
+      pitch: 0.96,
+      createdAt: Date.now(),
+    };
+  }
+  const line =
+    command === 'joget'
+      ? `Asik! ${clean} nyuruh joget! Goyang dulu biar nggak ngantuk!`
+      : command === 'kopi'
+        ? `Sruput kopi panas kiriman perintah ${clean}! Mantap!`
+        : `Siap ${clean}! Senter pos ronda menyisir jalan!`;
+  return {
+    id: `tts-cmd-${command}-${Date.now()}`,
+    text: line,
+    speakerLabel: 'Perintah Chat',
+    voice: 'Charon',
+    style: 'Lively, comedic Indonesian security guard reacting to a viewer command',
+    priority: 'normal',
+    delayMs: 80,
+    rate: 1.06,
+    pitch: 0.98,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildComboTtsItem(count: number, triggerUser: string): TtsQueueItem {
+  const clean = sanitizeForSpeech(triggerUser || 'warga', 24) || 'warga';
+  return {
+    id: `tts-combo-${count}-${Date.now()}`,
+    text: `Luar biasa! Combo ${count} kali beruntun berkat ${clean}! Kembang api meledak di langit kompleks!`,
+    speakerLabel: `COMBO x${count}!`,
+    voice: 'Fenrir',
+    style: 'Thrilled, energetic Indonesian live host celebrating a gift combo streak',
+    priority: 'high',
+    delayMs: 100,
+    rate: 1.1,
+    pitch: 1.06,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildGuardReplyTtsItem(
+  replyText: string,
+  guardName = 'Pak Satpam',
+  targetNickname = 'warga'
+): TtsQueueItem | null {
+  const clean = sanitizeForSpeech(replyText, MAX_TTS_TEXT_LENGTH);
+  if (!clean) return null;
+  const label = sanitizeForSpeech(guardName || 'Pak Satpam', 20) || 'Pak Satpam';
+  const target = sanitizeForSpeech(targetNickname || 'warga', 22) || 'warga';
+  return {
+    id: `tts-reply-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    text: clean,
+    speakerLabel: `${label} → ${target}`,
+    voice: 'Charon',
+    style: 'Warm, witty, friendly Indonesian neighborhood security guard replying live to a viewer comment',
+    priority: 'normal',
+    delayMs: 100,
+    rate: 1.04,
     pitch: 0.94,
     createdAt: Date.now(),
   };

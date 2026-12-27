@@ -14,8 +14,234 @@ var DEFAULT_LIVE_PRESETS = {
   milestoneStep: 50,
   defaultWeather: "clear",
   profanityFilter: true,
-  directorMode: true
+  directorMode: true,
+  theme: "normal",
+  boardMessage: "",
+  autoDemo: false,
+  tickerText: "",
+  guardName: "Pak Satpam",
+  guardUniform: "satpam",
+  cameraPreset: "normal",
+  guardAutoReply: true
 };
+var PANTUN_BANK = [
+  "Beli gorengan di simpang tiga, jangan lupa bawa uang receh. Ronda malam harus siaga, biar kompleks aman dan kece!",
+  "Minum kopi di pos ronda, angin malam berhembus pelan. Salam sapa buat semua warga, semoga rezeki selalu lancar jaya!",
+  "Ada kucing naik genteng, lihat bulan terang benderang. Jangan lewat sambil bengong, tunjukkan KTP biar tenang!",
+  "Jalan-jalan ke pasar baru, beli pisang goreng hangat. Buat warga yang lagi lembur, jaga kesehatan dan tetap semangat!"
+];
+function pickPantun(rng = Math.random) {
+  const idx = Math.floor(Math.max(0, Math.min(0.9999, rng())) * PANTUN_BANK.length);
+  return PANTUN_BANK[idx];
+}
+function parseChatCommand(comment) {
+  const norm = comment.trim().toLowerCase();
+  if (!norm.startsWith("!")) return null;
+  const cmd = norm.split(/\s+/)[0];
+  if (cmd === "!joget" || cmd === "!dance") return "joget";
+  if (cmd === "!kopi" || cmd === "!ngopi") return "kopi";
+  if (cmd === "!senter" || cmd === "!cek") return "senter";
+  if (cmd === "!pantun") return "pantun";
+  return null;
+}
+function resolveHallOfFameBadge(totalCoins) {
+  if (totalCoins >= 500) return "Bos Ronda";
+  if (totalCoins >= 200) return "Juragan Kopi";
+  if (totalCoins >= 80) return "Penjaga Kompleks";
+  return "Warga Teladan";
+}
+function updateHallOfFame(current, username, nickname, coins, limit = 10, avatarUrl) {
+  const cleanUser = username.trim() || "warga_misterius";
+  const cleanCoins = Math.max(0, Math.floor(coins));
+  if (cleanCoins <= 0) return current.slice(0, limit);
+  const map = /* @__PURE__ */ new Map();
+  for (const e of current) {
+    map.set(e.username.toLowerCase(), { ...e });
+  }
+  const key = cleanUser.toLowerCase();
+  const prev = map.get(key);
+  if (prev) {
+    prev.totalCoins += cleanCoins;
+    prev.totalGifts += 1;
+    prev.nickname = nickname || prev.nickname;
+    prev.badge = resolveHallOfFameBadge(prev.totalCoins);
+    if (avatarUrl) prev.avatarUrl = avatarUrl;
+  } else {
+    map.set(key, {
+      username: cleanUser,
+      nickname: nickname || cleanUser,
+      totalCoins: cleanCoins,
+      totalGifts: 1,
+      badge: resolveHallOfFameBadge(cleanCoins),
+      avatarUrl
+    });
+  }
+  return Array.from(map.values()).sort((a, b) => b.totalCoins - a.totalCoins || a.username.localeCompare(b.username)).slice(0, limit);
+}
+function computePosLevel(shiftCoins2, totalLikes2) {
+  const score = Math.max(0, shiftCoins2) + Math.max(0, totalLikes2) * 1.5;
+  if (score >= 450) return 3;
+  if (score >= 220) return 2;
+  if (score >= 90) return 1;
+  return 0;
+}
+function nextGiftCombo(current, username, giftName, now = Date.now(), windowMs = 1e4) {
+  if (current && now < current.endsAt) {
+    return {
+      count: current.count + 1,
+      lastUser: username,
+      lastGift: giftName,
+      endsAt: now + windowMs
+    };
+  }
+  return {
+    count: 1,
+    lastUser: username,
+    lastGift: giftName,
+    endsAt: now + windowMs
+  };
+}
+var SCENARIO_CONFIGS = {
+  start_live: {
+    label: "Mulai Live",
+    nightMinutes: 23 * 60,
+    weatherMode: "clear",
+    presets: {
+      theme: "normal",
+      clockSpeed: 1,
+      cameraPreset: "normal",
+      boardMessage: "Selamat Datang di Ronda!",
+      tickerText: 'LIVE \xB7 Ketik "assalamualaikum" untuk lewat portal atau !joget / !pantun!',
+      autoDemo: true
+    }
+  },
+  hype: {
+    label: "Momen Hype",
+    nightMinutes: 0 * 60 + 30,
+    weatherMode: "clear",
+    presets: {
+      theme: "agustusan",
+      clockSpeed: 2,
+      cameraPreset: "gate",
+      boardMessage: "Ronda Hype! Tap Terus!",
+      tickerText: "EVENT HYPE \xB7 Tap layar & kirim gift biar kembang api dan mobil patroli keluar!"
+    },
+    fireworks: true,
+    patrol: true
+  },
+  sahur: {
+    label: "Santai Sahur",
+    nightMinutes: 3 * 60 + 15,
+    weatherMode: "clear",
+    presets: {
+      theme: "ramadan",
+      clockSpeed: 1,
+      cameraPreset: "normal",
+      boardMessage: "Sahur Bareng RT 04!",
+      tickerText: "SAHUR \xB7 Ketik !pantun atau !kopi sambil nunggu bedug sahur berbunyi!",
+      guardUniform: "batik"
+    }
+  },
+  wrap_up: {
+    label: "Tutup Shift",
+    nightMinutes: 4 * 60 + 42,
+    weatherMode: "clear",
+    presets: {
+      theme: "normal",
+      clockSpeed: 1,
+      cameraPreset: "aerial",
+      boardMessage: "Terima Kasih Warga RT 04!",
+      tickerText: "SUBUH \xB7 Shift malam hampir selesai! Terima kasih semua warga & Top Sultan!",
+      autoDemo: false
+    },
+    fireworks: true
+  }
+};
+var QUIZ_BANK = [
+  {
+    id: "q-nasgor",
+    question: "Gerobak malam yang bunyinya tek-tek jual apa?",
+    hint: "Pakai kecap & telur",
+    answerDisplay: "Nasi Goreng",
+    keywords: ["nasi goreng", "nasgor"]
+  },
+  {
+    id: "q-kentongan",
+    question: "Alat ronda dari bambu yang dipukul tung-tung?",
+    hint: "Digantung di pos satpam",
+    answerDisplay: "Kentongan",
+    keywords: ["kentongan", "kentong", "kenthongan"]
+  },
+  {
+    id: "q-pocong",
+    question: "Hantu lokal yang jalannya lompat-lompat?",
+    hint: "Pakai kain putih",
+    answerDisplay: "Pocong",
+    keywords: ["pocong", "mumi"]
+  },
+  {
+    id: "q-kopi",
+    question: "Minuman hitam biar Pak Satpam nggak ngantuk?",
+    hint: "Diseruput hangat-hangat",
+    answerDisplay: "Kopi",
+    keywords: ["kopi", "coffee", "espresso"]
+  },
+  {
+    id: "q-ayam",
+    question: "Hewan berkokok jam subuh yang sering dimaling?",
+    hint: "Kukuruyuk!",
+    answerDisplay: "Ayam",
+    keywords: ["ayam", "jago"]
+  },
+  {
+    id: "q-senter",
+    question: "Kalau kompleks mati lampu, Pak Satpam pakai apa?",
+    hint: "Bisa menyorot jalan gelap",
+    answerDisplay: "Senter",
+    keywords: ["senter", "lampu senter", "flashlight"]
+  },
+  {
+    id: "q-ojol",
+    question: "Driver jaket hijau yang suka lewat malam-malam?",
+    hint: "Antar makanan & paket",
+    answerDisplay: "Ojol",
+    keywords: ["ojol", "ojek online", "gojek", "grab"]
+  },
+  {
+    id: "q-ktp",
+    question: "Kartu wajib yang dicek Pak Satpam di portal?",
+    hint: "Ada foto & NIK",
+    answerDisplay: "KTP",
+    keywords: ["ktp", "identitas"]
+  }
+];
+function pickQuizQuestion(excludeId, rng = Math.random) {
+  const pool = excludeId ? QUIZ_BANK.filter((q) => q.id !== excludeId) : QUIZ_BANK;
+  const src = pool.length > 0 ? pool : QUIZ_BANK;
+  const idx = Math.floor(Math.max(0, Math.min(0.9999, rng())) * src.length);
+  return src[idx];
+}
+function matchesQuizAnswer(comment, keywords) {
+  const norm = comment.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!norm) return false;
+  return keywords.some((kw) => norm.includes(kw.toLowerCase()));
+}
+function matchesCatchKeyword(comment) {
+  const norm = comment.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!norm) return false;
+  return /\b(tangkap|kejar|sergap|tahan|pegang)\b/.test(norm);
+}
+function createTapWar(kind, now = Date.now(), goal = 10, durationMs = 1e4) {
+  return {
+    id: `tw-${kind}-${now}`,
+    kind,
+    targetLabel: kind === "maling" ? "Maling Ayam" : "Pocong Nyasar",
+    progress: 0,
+    goal: Math.max(3, Math.floor(goal)),
+    endsAt: now + Math.max(5e3, durationMs),
+    resolved: false
+  };
+}
 var PROFANITY_LIST = [
   "anjing",
   "anjir",
@@ -306,6 +532,116 @@ function normalizeIncomingTikFinityPayload(raw, source, now = Date.now(), rng = 
   }
   return null;
 }
+function pickReply(lines, rng) {
+  const idx = Math.floor(Math.max(0, Math.min(0.9999, rng())) * lines.length);
+  return lines[idx];
+}
+function buildGuardCommentReply(rawComment, nickname, ctx = {}, rng = Math.random) {
+  const name = (nickname || "warga").replace(/[@_]+/g, " ").trim().slice(0, 22) || "warga";
+  const guard = (ctx.guardName || "Pak Satpam").trim().slice(0, 20) || "Pak Satpam";
+  const text = (rawComment || "").toLowerCase();
+  if (ctx.blackoutActive) {
+    return pickReply(
+      [
+        `Waduh ${name}, listrik lagi padam nih! Bantu tap layar biar genset nyala!`,
+        `Sabar ya ${name}, lagi gelap gulita nih. Yuk ramaikan tap biar terang lagi!`
+      ],
+      rng
+    );
+  }
+  if (/(assalam|salam|waalaik)/i.test(text)) {
+    return pickReply(
+      [
+        `Waalaikumsalam ${name}! Alhamdulillah kompleks aman, monggo masuk ya!`,
+        `Waalaikumsalam ${name}, selamat malam! ${guard} siap berjaga di portal.`
+      ],
+      rng
+    );
+  }
+  if (/(halo|hai|hello|permisi|punten|spada|malam|met malam|selamat)/i.test(text)) {
+    return pickReply(
+      [
+        `Halo ${name}! Selamat malam, silakan lewat, jangan lupa salam ya!`,
+        `Eh ${name}! Malam ini kompleks tenang, monggo santai bareng di pos!`
+      ],
+      rng
+    );
+  }
+  if (/(kopi|ngopi|teh|gorengan|makan|lapar|nasgor|mi|indomie|snack)/i.test(text)) {
+    return pickReply(
+      [
+        `Wah denger ${name} sebut itu jadi ngiler! Kopi di pos masih hangat nih!`,
+        `Asik ${name}! Kalau ada lebih, boleh dong titip ke pos ronda!`
+      ],
+      rng
+    );
+  }
+  if (/(pocong|hantu|setan|kuntilanak|serem|takut|horor|angker)/i.test(text)) {
+    return pickReply(
+      [
+        `Tenang ${name}, ada ${guard} bawa kentongan! Pocong lewat langsung saya suruh lapor!`,
+        `Jangan takut ${name}, selama lampu pos terang, hantu juga males mampir!`
+      ],
+      rng
+    );
+  }
+  if (/(maling|curi|rampok|bahaya|aman|razia)/i.test(text)) {
+    return ctx.securityStatus === "Kacau" ? `Siaga ${name}! Lagi ramai nih, bantu pantau depan portal ya!` : `Aman terkendali ${name}! Mata ${guard} awas terus sampai subuh!`;
+  }
+  if (/(ngantuk|tidur|bobok|lelah|capek|begadang)/i.test(text)) {
+    return pickReply(
+      [
+        `Jangan tidur dulu ${name}! Temani ${guard} ngopi biar kuat sampai subuh!`,
+        `Sama ${name}, mata juga mulai berat nih. Ayo kirim kopi biar melek lagi!`
+      ],
+      rng
+    );
+  }
+  if (/(hujan|gerimis|dingin|basah|petir|angin)/i.test(text)) {
+    return pickReply(
+      [
+        `Iya ${name}, malam ini adem banget! Jangan lupa pakai jaket atau payung ya!`,
+        `Hati-hati di jalan ${name}, aspal licin nih kalau lagi gerimis!`
+      ],
+      rng
+    );
+  }
+  if (/(keren|mantap|ganteng|cakep|hebat|semangat|lucu|bagus|top)/i.test(text)) {
+    return pickReply(
+      [
+        `Wah makasih ${name}! Jadi makin semangat nih ${guard} jaga kompleks!`,
+        `Alhamdulillah, makasih pujiannya ${name}! Doain tetap sehat sampai subuh ya!`
+      ],
+      rng
+    );
+  }
+  if (/(pantun|nyanyi|joget|goyang)/i.test(text)) {
+    return pickReply(
+      [
+        `Siap ${name}! Ketik seru seru seperti !joget atau !pantun biar langsung saya gas!`,
+        `Boleh banget ${name}! Tinggal komen !joget atau !pantun di kolom chat ya!`
+      ],
+      rng
+    );
+  }
+  if (/(jam berapa|kapan|dimana|siapa|kenapa|gimana|berapa|apa|\?)/i.test(text)) {
+    return pickReply(
+      [
+        `Pertanyaan mantap ${name}! Yang jelas malam ini pos ronda Griya Asri selalu siap!`,
+        `Kalau soal itu, kata ${guard} tetap jaga keamanan dulu ya ${name}, biar tenang!`
+      ],
+      rng
+    );
+  }
+  return pickReply(
+    [
+      `Siap ${name}! Pesan diterima jelas di pos ronda, makasih sudah mampir!`,
+      `Mantap ${name}! Salam hangat dari ${guard} dan Bang Hansip di portal!`,
+      `Oke ${name}, masuk catatan buku tamu ya! Tetap santai dan aman malam ini!`
+    ],
+    rng
+  );
+}
 
 // src/game/ttsScripts.ts
 var ALLOWED_TTS_VOICES = [
@@ -345,6 +681,29 @@ var audioAi = new GoogleGenAI({
     }
   }
 });
+var textAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: {
+    timeout: 5500,
+    headers: {
+      "User-Agent": "aistudio-build"
+    }
+  }
+});
+var replyModelCooldownUntil = 0;
+var replyRateBuckets = /* @__PURE__ */ new Map();
+function checkReplyRateLimit(clientKey) {
+  const now = Date.now();
+  const windowMs = 6e4;
+  const recent = (replyRateBuckets.get(clientKey) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 24) {
+    replyRateBuckets.set(clientKey, recent);
+    return false;
+  }
+  recent.push(now);
+  replyRateBuckets.set(clientKey, recent);
+  return true;
+}
 var ttsCache = /* @__PURE__ */ new Map();
 var TTS_CACHE_MAX = 120;
 var ttsRateBuckets = /* @__PURE__ */ new Map();
@@ -403,10 +762,20 @@ var totalPassed = 0;
 var totalLikes = 0;
 var totalDisturbances = 0;
 var totalRaids = 0;
+var shiftCoins = 0;
+var lastEventAt = Date.now();
+var giftCombo = null;
 var presets = { ...DEFAULT_LIVE_PRESETS };
 var activePoll = null;
 var pollClearAt = 0;
 var pollVoters = /* @__PURE__ */ new Set();
+var activeTapWar = null;
+var tapWarClearAt = 0;
+var activeQuiz = null;
+var activeQuizKeywords = [];
+var activeQuizAnswer = "";
+var quizClearAt = 0;
+var lastQuizId = "";
 var dawnReport = null;
 var shiftNumber = 1;
 var records = {
@@ -415,6 +784,29 @@ var records = {
   totalSessions: 1
 };
 var leaderboard = DEFAULT_LEADERBOARD.map((e) => ({ ...e }));
+var hallOfFame = [
+  {
+    username: "pak_rt_sultan",
+    nickname: "Pak RT Sultan",
+    totalCoins: 120,
+    totalGifts: 1,
+    badge: "Penjaga Kompleks"
+  },
+  {
+    username: "mbak_siti_kos",
+    nickname: "Siti Kos B",
+    totalCoins: 45,
+    totalGifts: 1,
+    badge: "Warga Teladan"
+  },
+  {
+    username: "mas_budi_ojol",
+    nickname: "Budi Ojol",
+    totalCoins: 15,
+    totalGifts: 1,
+    badge: "Warga Teladan"
+  }
+];
 var recentEvents = [
   {
     id: "boot-1",
@@ -452,6 +844,16 @@ function loadPersistedState() {
         avatarUrl: typeof e.avatarUrl === "string" ? e.avatarUrl : void 0
       }));
     }
+    if (Array.isArray(raw.hallOfFame) && raw.hallOfFame.length > 0) {
+      hallOfFame = raw.hallOfFame.slice(0, 10).map((e) => ({
+        username: String(e.username || "warga"),
+        nickname: String(e.nickname || e.username || "Warga"),
+        totalCoins: Math.max(0, Number(e.totalCoins || 0)),
+        totalGifts: Math.max(1, Number(e.totalGifts || 1)),
+        badge: String(e.badge || "Warga Teladan"),
+        avatarUrl: typeof e.avatarUrl === "string" ? e.avatarUrl : void 0
+      }));
+    }
     if (raw.records && typeof raw.records === "object") {
       records = {
         bestPassed: Math.max(0, Number(raw.records.bestPassed || 0)),
@@ -462,12 +864,23 @@ function loadPersistedState() {
     }
     if (raw.presets && typeof raw.presets === "object") {
       const p = raw.presets;
+      const validThemes = ["normal", "agustusan", "ramadan", "kliwon"];
+      const validUniforms = ["satpam", "hansip", "batik", "santai"];
+      const validCams = ["normal", "guard", "gate", "aerial"];
       presets = {
         clockSpeed: p.clockSpeed === 2 || p.clockSpeed === 4 ? p.clockSpeed : 1,
         milestoneStep: p.milestoneStep === 25 || p.milestoneStep === 100 ? p.milestoneStep : 50,
         defaultWeather: p.defaultWeather === "rain" ? "rain" : "clear",
         profanityFilter: p.profanityFilter !== false,
-        directorMode: p.directorMode !== false
+        directorMode: p.directorMode !== false,
+        theme: validThemes.includes(p.theme) ? p.theme : "normal",
+        boardMessage: typeof p.boardMessage === "string" ? p.boardMessage.trim().slice(0, 48) : "",
+        autoDemo: Boolean(p.autoDemo),
+        tickerText: typeof p.tickerText === "string" ? p.tickerText.trim().slice(0, 120) : "",
+        guardName: typeof p.guardName === "string" && p.guardName.trim() ? p.guardName.trim().slice(0, 20) : "Pak Satpam",
+        guardUniform: validUniforms.includes(p.guardUniform) ? p.guardUniform : "satpam",
+        cameraPreset: validCams.includes(p.cameraPreset) ? p.cameraPreset : "normal",
+        guardAutoReply: p.guardAutoReply !== false
       };
     }
     if (raw.weatherMode === "rain" || raw.weatherMode === "clear") {
@@ -487,6 +900,7 @@ function schedulePersist() {
     try {
       const payload = {
         leaderboard,
+        hallOfFame,
         records,
         presets,
         weatherMode,
@@ -528,7 +942,12 @@ function getSnapshot(now = Date.now()) {
     records,
     presets,
     activePoll,
+    activeTapWar,
+    activeQuiz,
     dawnReport,
+    posLevel: computePosLevel(shiftCoins, totalLikes),
+    giftCombo: giftCombo && now < giftCombo.endsAt ? giftCombo : null,
+    hallOfFame,
     leaderboard,
     recentEvents: recentEvents.slice(0, 12),
     tikfinityConnected,
@@ -581,6 +1000,68 @@ function finalizeActivePoll(now = Date.now()) {
   const snap = getSnapshot(now);
   broadcast({ type: "poll:updated", poll: activePoll, snapshot: snap });
 }
+function resolveTapWar(won, now = Date.now()) {
+  if (!activeTapWar || activeTapWar.resolved) return;
+  activeTapWar.resolved = true;
+  activeTapWar.won = won;
+  if (won) {
+    activeTapWar.progress = activeTapWar.goal;
+    portalEnergy = Math.min(100, Math.round((portalEnergy + 20) * 10) / 10);
+    if (blackoutActive && portalEnergy >= 25) {
+      blackoutActive = false;
+    }
+    pushFeedItem({
+      id: `tw-win-${now}`,
+      type: "system",
+      user: "Berhasil!",
+      text: `${activeTapWar.targetLabel} ketangkap \u2014 warga menang! (+20% energi portal)`,
+      timestamp: now
+    });
+  } else {
+    pushFeedItem({
+      id: `tw-lose-${now}`,
+      type: "system",
+      user: "Lolos!",
+      text: `${activeTapWar.targetLabel} kabur! Warga kurang kompak tap layar.`,
+      timestamp: now
+    });
+  }
+  tapWarClearAt = now + 5e3;
+  const snap = getSnapshot(now);
+  broadcast({ type: "tapwar:updated", tapWar: activeTapWar, snapshot: snap });
+  if (won) {
+    broadcast({ type: "fireworks:burst", reason: "tapwar_win" });
+  }
+}
+function resolveQuiz(winnerName, now = Date.now()) {
+  if (!activeQuiz || activeQuiz.resolved) return;
+  activeQuiz.resolved = true;
+  activeQuiz.answerDisplay = activeQuizAnswer;
+  activeQuiz.winnerName = winnerName;
+  quizClearAt = now + 6e3;
+  if (winnerName) {
+    pushFeedItem({
+      id: `quiz-win-${now}`,
+      type: "system",
+      user: "Kuis Ronda",
+      text: `${winnerName} benar! Jawaban: ${activeQuizAnswer} (+25 koin Sultan)`,
+      timestamp: now
+    });
+  } else {
+    pushFeedItem({
+      id: `quiz-end-${now}`,
+      type: "system",
+      user: "Kuis Ronda",
+      text: `Waktu habis! Jawabannya adalah: ${activeQuizAnswer}`,
+      timestamp: now
+    });
+  }
+  const snap = getSnapshot(now);
+  broadcast({ type: "quiz:updated", quiz: activeQuiz, snapshot: snap });
+  if (winnerName) {
+    broadcast({ type: "fireworks:burst", reason: "quiz_win" });
+  }
+}
 function generateDawnReport(now = Date.now()) {
   const newPassedRecord = totalPassed > 0 && totalPassed >= records.bestPassed;
   const newLikesRecord = totalLikes > 0 && totalLikes >= records.bestLikes;
@@ -615,13 +1096,37 @@ function processGameEvent(event) {
     return;
   }
   const now = event.timestamp || Date.now();
+  lastEventAt = now;
   let milestoneHit = null;
   let blackoutChanged = null;
   let pollUpdated = false;
+  let tapWarUpdated = false;
+  let tapWarWonNow = false;
+  let quizResolvedBy = null;
+  let spawnPatrolBy = null;
+  let fireworksBy = null;
+  let triggeredCommand = null;
+  let comboMilestone = null;
   if (event.type === "comment") {
     const rawComment = event.comment || "Assalamualaikum pak!";
     const comment = presets.profanityFilter ? censorProfanity(rawComment) : rawComment;
     event.comment = comment;
+    const cmd = parseChatCommand(rawComment);
+    if (cmd) {
+      const pantun = cmd === "pantun" ? pickPantun() : void 0;
+      triggeredCommand = { command: cmd, pantun };
+      if (cmd === "kopi") {
+        guardSleepEndsAt = 0;
+        guardCoffeeEndsAt = Math.max(guardCoffeeEndsAt, now + 5500);
+      }
+      pushFeedItem({
+        id: `cmd-${now}`,
+        type: "system",
+        user: event.nickname,
+        text: pantun ? `Perintah !pantun: "${pantun.slice(0, 56)}\u2026"` : `Perintah !${cmd} dijalankan!`,
+        timestamp: now
+      });
+    }
     if (activePoll && !activePoll.resolved) {
       const vote = parsePollVote(rawComment);
       const voterKey = event.username.toLowerCase();
@@ -630,6 +1135,26 @@ function processGameEvent(event) {
         if (vote === "A") activePoll.votesA += 1;
         else activePoll.votesB += 1;
         pollUpdated = true;
+      }
+    }
+    if (activeQuiz && !activeQuiz.resolved && matchesQuizAnswer(rawComment, activeQuizKeywords)) {
+      leaderboard = updateLeaderboard(
+        leaderboard,
+        event.username,
+        event.nickname,
+        25,
+        "Juara Kuis",
+        3,
+        event.avatarUrl
+      );
+      hallOfFame = updateHallOfFame(hallOfFame, event.username, event.nickname, 25, 10, event.avatarUrl);
+      quizResolvedBy = { name: event.nickname };
+    }
+    if (activeTapWar && !activeTapWar.resolved && matchesCatchKeyword(rawComment)) {
+      activeTapWar.progress = Math.min(activeTapWar.goal, activeTapWar.progress + 1);
+      tapWarUpdated = true;
+      if (activeTapWar.progress >= activeTapWar.goal) {
+        tapWarWonNow = true;
       }
     }
     if (event.shouldSpawnResident && !event.ktp) {
@@ -653,6 +1178,14 @@ function processGameEvent(event) {
     totalLikes += likes;
     if (totalLikes > records.bestLikes) records.bestLikes = totalLikes;
     portalEnergy = applyLikeEnergy(portalEnergy, likes);
+    if (activeTapWar && !activeTapWar.resolved) {
+      const step = Math.min(3, Math.max(1, Math.floor(likes / 3)));
+      activeTapWar.progress = Math.min(activeTapWar.goal, activeTapWar.progress + step);
+      tapWarUpdated = true;
+      if (activeTapWar.progress >= activeTapWar.goal) {
+        tapWarWonNow = true;
+      }
+    }
     if (blackoutActive && portalEnergy >= 25) {
       blackoutActive = false;
       blackoutChanged = false;
@@ -692,6 +1225,7 @@ function processGameEvent(event) {
   } else if (event.type === "gift") {
     const coins = event.coins || 1;
     const giftName = event.giftName || "Gift";
+    shiftCoins += coins;
     leaderboard = updateLeaderboard(
       leaderboard,
       event.username,
@@ -701,6 +1235,19 @@ function processGameEvent(event) {
       3,
       event.avatarUrl
     );
+    hallOfFame = updateHallOfFame(
+      hallOfFame,
+      event.username,
+      event.nickname,
+      coins,
+      10,
+      event.avatarUrl
+    );
+    giftCombo = nextGiftCombo(giftCombo, event.nickname, giftName, now, 1e4);
+    if (giftCombo.count >= 3) {
+      comboMilestone = { count: giftCombo.count, triggerUser: event.nickname };
+      fireworksBy = event.nickname;
+    }
     if (event.tier === "small") {
       const effect = event.smallEffect || "sleep";
       if (effect === "sleep") {
@@ -741,6 +1288,11 @@ function processGameEvent(event) {
         timestamp: now,
         tier: "medium"
       });
+      if (kind === "maling" || kind === "pocong") {
+        activeTapWar = createTapWar(kind, now, 10, 1e4);
+        tapWarClearAt = 0;
+        tapWarUpdated = true;
+      }
     } else {
       raidEndsAt = Math.max(raidEndsAt, now + 1e4);
       guardSleepEndsAt = 0;
@@ -750,6 +1302,8 @@ function processGameEvent(event) {
         blackoutActive = false;
         blackoutChanged = false;
       }
+      spawnPatrolBy = event.nickname;
+      fireworksBy = event.nickname;
       pushFeedItem({
         id: event.id,
         type: "gift",
@@ -770,8 +1324,40 @@ function processGameEvent(event) {
   if (pollUpdated && activePoll) {
     broadcast({ type: "poll:updated", poll: activePoll, snapshot: snap });
   }
+  if (tapWarWonNow && activeTapWar) {
+    resolveTapWar(true, now);
+  } else if (tapWarUpdated && activeTapWar) {
+    broadcast({ type: "tapwar:updated", tapWar: activeTapWar, snapshot: snap });
+  }
+  if (quizResolvedBy && activeQuiz) {
+    resolveQuiz(quizResolvedBy.name, now);
+  }
+  if (spawnPatrolBy) {
+    broadcast({ type: "patrol:spawn", triggerUser: spawnPatrolBy, snapshot: getSnapshot(now) });
+  }
+  if (fireworksBy) {
+    broadcast({ type: "fireworks:burst", reason: `gift_large:${fireworksBy}` });
+  }
   if (blackoutChanged !== null) {
     broadcast({ type: "blackout:changed", active: blackoutChanged, snapshot: snap });
+  }
+  if (triggeredCommand) {
+    broadcast({
+      type: "command:triggered",
+      command: triggeredCommand.command,
+      username: event.username,
+      nickname: event.nickname,
+      pantun: triggeredCommand.pantun,
+      snapshot: snap
+    });
+  }
+  if (comboMilestone) {
+    broadcast({
+      type: "combo:milestone",
+      count: comboMilestone.count,
+      triggerUser: comboMilestone.triggerUser,
+      snapshot: snap
+    });
   }
   if (milestoneHit) {
     broadcast({
@@ -961,6 +1547,40 @@ setInterval(() => {
     pollVoters.clear();
     broadcast({ type: "poll:updated", poll: null, snapshot: getSnapshot(now) });
   }
+  if (activeTapWar && !activeTapWar.resolved && now >= activeTapWar.endsAt) {
+    resolveTapWar(false, now);
+  } else if (activeTapWar && activeTapWar.resolved && tapWarClearAt > 0 && now >= tapWarClearAt) {
+    activeTapWar = null;
+    tapWarClearAt = 0;
+    broadcast({ type: "tapwar:updated", tapWar: null, snapshot: getSnapshot(now) });
+  }
+  if (activeQuiz && !activeQuiz.resolved && now >= activeQuiz.endsAt) {
+    resolveQuiz(void 0, now);
+  } else if (activeQuiz && activeQuiz.resolved && quizClearAt > 0 && now >= quizClearAt) {
+    activeQuiz = null;
+    quizClearAt = 0;
+    activeQuizKeywords = [];
+    activeQuizAnswer = "";
+    broadcast({ type: "quiz:updated", quiz: null, snapshot: getSnapshot(now) });
+  }
+  if (giftCombo && now >= giftCombo.endsAt) {
+    giftCombo = null;
+  }
+  if (presets.autoDemo && wss.clients.size > 0 && now - lastEventAt >= 11e3) {
+    const demoUser = SAMPLE_USERS[Math.floor(Math.random() * SAMPLE_USERS.length)];
+    const demoComment = SAMPLE_COMMENTS[Math.floor(Math.random() * SAMPLE_COMMENTS.length)];
+    processGameEvent({
+      id: `autodemo-${now}`,
+      source: "simulator",
+      timestamp: now,
+      type: "comment",
+      username: demoUser.username,
+      nickname: demoUser.nickname,
+      comment: demoComment,
+      shouldSpawnResident: true,
+      ktp: pickKtpInspection()
+    });
+  }
   if (wss.clients.size > 0) {
     broadcast({ type: "state:sync", payload: getSnapshot(now) });
   }
@@ -1104,14 +1724,158 @@ app.post("/api/simulate", (req, res) => {
     res.json({ ok: true, snapshot: getSnapshot(now) });
     return;
   }
+  if (action === "tapwar_tap") {
+    if (activeTapWar && !activeTapWar.resolved) {
+      activeTapWar.progress = Math.min(activeTapWar.goal, activeTapWar.progress + 2);
+      if (activeTapWar.progress >= activeTapWar.goal) {
+        resolveTapWar(true, now);
+      } else {
+        broadcast({ type: "tapwar:updated", tapWar: activeTapWar, snapshot: getSnapshot(now) });
+      }
+    }
+    res.json({ ok: true, snapshot: getSnapshot(now) });
+    return;
+  }
+  if (action === "quiz_start") {
+    const q = pickQuizQuestion(lastQuizId);
+    lastQuizId = q.id;
+    activeQuizKeywords = q.keywords;
+    activeQuizAnswer = q.answerDisplay;
+    quizClearAt = 0;
+    activeQuiz = {
+      id: `quiz-${now}`,
+      question: q.question,
+      hint: q.hint,
+      endsAt: now + 25e3,
+      resolved: false
+    };
+    pushFeedItem({
+      id: `quiz-start-${now}`,
+      type: "system",
+      user: "Kuis Ronda",
+      text: `Tebak cepat: ${q.question}`,
+      timestamp: now
+    });
+    const snap = getSnapshot(now);
+    broadcast({ type: "quiz:updated", quiz: activeQuiz, snapshot: snap });
+    res.json({ ok: true, snapshot: snap });
+    return;
+  }
+  if (action === "quiz_end") {
+    if (activeQuiz && !activeQuiz.resolved) {
+      resolveQuiz(void 0, now);
+    } else {
+      activeQuiz = null;
+      quizClearAt = 0;
+      activeQuizKeywords = [];
+      activeQuizAnswer = "";
+      broadcast({ type: "quiz:updated", quiz: null, snapshot: getSnapshot(now) });
+    }
+    res.json({ ok: true, snapshot: getSnapshot(now) });
+    return;
+  }
+  if (action === "patrol") {
+    pushFeedItem({
+      id: `patrol-${now}`,
+      type: "system",
+      user: "Patroli 3D",
+      text: "Mobil patroli RT melintas mengecek keamanan kompleks!",
+      timestamp: now
+    });
+    const snap = getSnapshot(now);
+    broadcast({ type: "patrol:spawn", triggerUser: "Pak RT", snapshot: snap });
+    res.json({ ok: true, snapshot: snap });
+    return;
+  }
+  if (action === "fireworks") {
+    pushFeedItem({
+      id: `fw-${now}`,
+      type: "system",
+      user: "Kembang Api",
+      text: "Pesta kembang api meledak di langit kompleks!",
+      timestamp: now
+    });
+    const snap = getSnapshot(now);
+    broadcast({ type: "fireworks:burst", reason: "manual" });
+    res.json({ ok: true, snapshot: snap });
+    return;
+  }
+  if (action === "chat_command" && payload.command) {
+    const cmd = payload.command;
+    const sampleUser = SAMPLE_USERS[simCounter % SAMPLE_USERS.length];
+    const uname = (payload.username || sampleUser.username).replace(/^@/, "").trim().slice(0, 24) || sampleUser.username;
+    const nick = payload.username ? uname : sampleUser.nickname;
+    const pantun = cmd === "pantun" ? pickPantun() : void 0;
+    lastEventAt = now;
+    if (cmd === "kopi") {
+      guardSleepEndsAt = 0;
+      guardCoffeeEndsAt = Math.max(guardCoffeeEndsAt, now + 5500);
+    }
+    pushFeedItem({
+      id: `cmd-sim-${now}`,
+      type: "system",
+      user: nick,
+      text: pantun ? `!pantun: "${pantun.slice(0, 56)}\u2026"` : `Perintah !${cmd} dipicu!`,
+      timestamp: now
+    });
+    const snap = getSnapshot(now);
+    broadcast({
+      type: "command:triggered",
+      command: cmd,
+      username: uname,
+      nickname: nick,
+      pantun,
+      snapshot: snap
+    });
+    res.json({ ok: true, snapshot: snap });
+    return;
+  }
+  if (action === "scenario" && payload.scenario && SCENARIO_CONFIGS[payload.scenario]) {
+    const sc = SCENARIO_CONFIGS[payload.scenario];
+    nightMinutes = sc.nightMinutes;
+    weatherMode = sc.weatherMode;
+    presets = {
+      ...presets,
+      ...sc.presets
+    };
+    pushFeedItem({
+      id: `sc-${now}`,
+      type: "system",
+      user: "Skenario",
+      text: `Preset "${sc.label}" diaktifkan!`,
+      timestamp: now
+    });
+    schedulePersist();
+    const snap = getSnapshot(now);
+    broadcast({ type: "state:sync", payload: snap });
+    if (sc.fireworks) {
+      broadcast({ type: "fireworks:burst", reason: `scenario:${payload.scenario}` });
+    }
+    if (sc.patrol) {
+      broadcast({ type: "patrol:spawn", triggerUser: sc.label, snapshot: snap });
+    }
+    res.json({ ok: true, snapshot: snap });
+    return;
+  }
   if (action === "presets" && payload.presets) {
     const p = payload.presets;
+    const validThemes = ["normal", "agustusan", "ramadan", "kliwon"];
+    const validUniforms = ["satpam", "hansip", "batik", "santai"];
+    const validCams = ["normal", "guard", "gate", "aerial"];
     presets = {
       clockSpeed: p.clockSpeed === 1 || p.clockSpeed === 2 || p.clockSpeed === 4 ? p.clockSpeed : presets.clockSpeed,
       milestoneStep: p.milestoneStep === 25 || p.milestoneStep === 50 || p.milestoneStep === 100 ? p.milestoneStep : presets.milestoneStep,
       defaultWeather: p.defaultWeather === "rain" || p.defaultWeather === "clear" ? p.defaultWeather : presets.defaultWeather,
       profanityFilter: typeof p.profanityFilter === "boolean" ? p.profanityFilter : presets.profanityFilter,
-      directorMode: typeof p.directorMode === "boolean" ? p.directorMode : presets.directorMode
+      directorMode: typeof p.directorMode === "boolean" ? p.directorMode : presets.directorMode,
+      theme: validThemes.includes(p.theme) ? p.theme : presets.theme,
+      boardMessage: typeof p.boardMessage === "string" ? p.boardMessage.trim().slice(0, 48) : presets.boardMessage,
+      autoDemo: typeof p.autoDemo === "boolean" ? p.autoDemo : presets.autoDemo,
+      tickerText: typeof p.tickerText === "string" ? p.tickerText.trim().slice(0, 120) : presets.tickerText,
+      guardName: typeof p.guardName === "string" && p.guardName.trim() ? p.guardName.trim().slice(0, 20) : presets.guardName,
+      guardUniform: validUniforms.includes(p.guardUniform) ? p.guardUniform : presets.guardUniform,
+      cameraPreset: validCams.includes(p.cameraPreset) ? p.cameraPreset : presets.cameraPreset,
+      guardAutoReply: typeof p.guardAutoReply === "boolean" ? p.guardAutoReply : presets.guardAutoReply
     };
     schedulePersist();
     const snap = getSnapshot(now);
@@ -1140,9 +1904,17 @@ app.post("/api/simulate", (req, res) => {
     totalLikes = 0;
     totalDisturbances = 0;
     totalRaids = 0;
+    shiftCoins = 0;
+    giftCombo = null;
     activePoll = null;
     pollClearAt = 0;
     pollVoters.clear();
+    activeTapWar = null;
+    tapWarClearAt = 0;
+    activeQuiz = null;
+    quizClearAt = 0;
+    activeQuizKeywords = [];
+    activeQuizAnswer = "";
     dawnReport = null;
     raidEndsAt = 0;
     disturbanceEndsAt = 0;
@@ -1241,6 +2013,85 @@ app.post("/api/simulate", (req, res) => {
   }
   processGameEvent(event);
   res.json({ ok: true, event, snapshot: getSnapshot(now) });
+});
+app.post("/api/guard-reply", async (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || "local";
+  const rawComment = typeof req.body?.comment === "string" ? req.body.comment : "";
+  const rawNickname = typeof req.body?.nickname === "string" ? req.body.nickname : "warga";
+  const safeComment = sanitizeForSpeech(
+    presets.profanityFilter ? censorProfanity(rawComment) : rawComment,
+    140
+  );
+  const safeNick = sanitizeForSpeech(rawNickname, 24) || "warga";
+  if (!safeComment) {
+    res.status(400).json({ ok: false, error: "Komentar kosong." });
+    return;
+  }
+  const now = Date.now();
+  const isSleeping = now < guardSleepEndsAt;
+  const isCoffee = now < guardCoffeeEndsAt;
+  const securityStatus = resolveSecurityStatus({
+    portalEnergy,
+    isRaid: now < raidEndsAt,
+    hasDisturbance: now < disturbanceEndsAt,
+    isSleeping,
+    blackoutActive
+  });
+  const ctx = {
+    guardName: presets.guardName || "Pak Satpam",
+    weatherMode,
+    securityStatus,
+    blackoutActive,
+    isSleeping,
+    isCoffee
+  };
+  const fallbackReply = buildGuardCommentReply(safeComment, safeNick, ctx);
+  if (!checkReplyRateLimit(clientIp) || !process.env.GEMINI_API_KEY || now < replyModelCooldownUntil) {
+    res.json({ ok: true, reply: fallbackReply, source: "rule" });
+    return;
+  }
+  const hh = String(Math.floor(nightMinutes / 60) % 24).padStart(2, "0");
+  const mm = String(Math.floor(nightMinutes % 60)).padStart(2, "0");
+  const moodDesc = blackoutActive ? "listrik kompleks sedang padam" : isSleeping ? "sedang sedikit mengantuk" : isCoffee ? "sedang minum kopi hangat" : `status keamanan ${securityStatus}`;
+  const weatherDesc = weatherMode === "rain" ? "gerimis malam" : "cerah berbulan sabit";
+  let timer;
+  try {
+    const requestPromise = textAi.interactions.create(
+      {
+        model: "gemini-helium",
+        system_instruction: `Kamu adalah ${ctx.guardName}, satpam pos ronda kompleks Griya Asri RT 04 di siaran langsung TikTok malam. Jawab komentar penonton dalam bahasa Indonesia santai, ramah, hangat, dan agak jenaka. WAJIB maksimal 1 kalimat singkat (maksimal 18 kata), sebut nama penonton, tanpa emoji, tanpa hashtag, tanpa tanda kutip. Jangan pernah menyebut dirimu AI.`,
+        input: `Jam ${hh}:${mm}, cuaca ${weatherDesc}, kondisi: ${moodDesc}. Komentar dari ${safeNick}: "${safeComment}". Balas langsung sebagai ${ctx.guardName}:`,
+        store: false
+      },
+      { maxRetries: 0, timeout: 4500 }
+    );
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error("Guard reply timeout");
+        err.status = 429;
+        reject(err);
+      }, 4800);
+    });
+    const interaction = await Promise.race([requestPromise, timeoutPromise]);
+    clearTimeout(timer);
+    const rawAiText = typeof interaction.output_text === "string" ? interaction.output_text : "";
+    const cleaned = sanitizeForSpeech(
+      presets.profanityFilter ? censorProfanity(rawAiText) : rawAiText,
+      165
+    ).replace(/^"+|"+$/g, "");
+    if (!cleaned) {
+      res.json({ ok: true, reply: fallbackReply, source: "rule" });
+      return;
+    }
+    res.json({ ok: true, reply: cleaned, source: "ai" });
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    const status = typeof err === "object" && err !== null && "status" in err ? Number(err.status) : 500;
+    if (status === 429 || status === 403 || status === 503) {
+      replyModelCooldownUntil = Date.now() + 3 * 6e4;
+    }
+    res.json({ ok: true, reply: fallbackReply, source: "rule" });
+  }
 });
 app.post("/api/tts", async (req, res) => {
   const clientIp = req.ip || req.socket.remoteAddress || "local";

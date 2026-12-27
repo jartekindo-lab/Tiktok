@@ -718,6 +718,122 @@ class RondaSoundEngine {
     osc.stop(now + 0.78);
   }
 
+  // Warm hollow drum "bedug sahur" thump + soft resonance
+  playBedug(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pattern = [0, 0.34, 0.68, 1.12];
+    pattern.forEach((off, idx) => {
+      const t = now + off;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const base = idx === 3 ? 98 : 88;
+      osc.frequency.setValueAtTime(base * 1.45, t);
+      osc.frequency.exponentialRampToValueAtTime(base, t + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.72, t + 0.42);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(idx === 3 ? 0.34 : 0.28, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.56);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.58);
+    });
+  }
+
+  // Stylized rooster crow ("kukuruyuk!") for dawn 04:30 - 05:05
+  playRoosterCrow(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes: Array<[number, number, number, number]> = [
+      [0.0, 0.14, 620, 790],
+      [0.16, 0.14, 720, 910],
+      [0.32, 0.16, 680, 960],
+      [0.5, 0.62, 1020, 620],
+    ];
+    notes.forEach(([off, dur, f0, f1]) => {
+      const t = now + off;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1450, t);
+      filter.Q.setValueAtTime(2.6, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.095, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    });
+  }
+
+  // Gentle morning bird chirps during dawn transition
+  playMorningBirds(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.24, 0.62, 0.9].forEach((off, idx) => {
+      const t = now + off;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const base = idx % 2 === 0 ? 2450 : 2880;
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.32, t + 0.06);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.92, t + 0.13);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.045, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    });
+  }
+
+  // Soft sparkling sky firework pop
+  playFireworksPop(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.createNoiseBuffer(ctx, 0.65);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(920, now);
+    filter.frequency.exponentialRampToValueAtTime(260, now + 0.45);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.52);
+
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.22);
+    og.gain.setValueAtTime(0.14, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(og);
+    og.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
   playSoundboard(effect: SoundboardEffect): void {
     switch (effect) {
       case 'kentongan':
@@ -738,6 +854,12 @@ class RondaSoundEngine {
         break;
       case 'guntur':
         this.playThunder();
+        break;
+      case 'bedug':
+        this.playBedug();
+        break;
+      case 'kokok':
+        this.playRoosterCrow();
         break;
     }
   }

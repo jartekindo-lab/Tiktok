@@ -98,10 +98,26 @@
   animation: toast-rise 3.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes ticker-scroll {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-ticker-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  animation: ticker-scroll 18s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-siren-left,
   .animate-siren-right,
-  .animate-event-banner {
+  .animate-event-banner,
+  .animate-ticker-marquee {
     animation: none;
   }
 }

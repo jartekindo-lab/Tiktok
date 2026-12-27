@@ -4,21 +4,35 @@ import {
   addEventIdIfNew,
   advanceNightClock,
   applyLikeEnergy,
+  buildGuardCommentReply,
   censorProfanity,
   classifyGiftTier,
+  computePosLevel,
   computeTimeOfDayPalette,
   createPoll,
+  createTapWar,
   drainEnergy,
   formatNightClock,
+  isDawnRoosterWindow,
+  matchesCatchKeyword,
+  matchesQuizAnswer,
   matchesSpawnKeyword,
+  nextGiftCombo,
   normalizeIncomingTikFinityPayload,
+  parseChatCommand,
   parsePollVote,
   pickKtpInspection,
+  pickPantun,
+  pickQuizQuestion,
   pickRandomDisturbance,
+  QUIZ_BANK,
   resolveBubbleStacks,
+  resolveHallOfFameBadge,
   resolveLikeMilestone,
   resolvePollWinner,
   resolveSecurityStatus,
+  SCENARIO_CONFIGS,
+  updateHallOfFame,
   updateLeaderboard,
 } from './rules';
 
@@ -229,4 +243,94 @@ test('resolveBubbleStacks shifts colliding lower-priority bubbles upward', () =>
   assert.equal(dY, 400);
   assert.ok(rY <= dY - 26 - 6, `Expected resident bubble above disturbance (${rY} <= ${dY - 32})`);
 });
+
+test('quiz bank, answer matching, and exclusion work reliably', () => {
+  assert.ok(QUIZ_BANK.length >= 8);
+  const first = pickQuizQuestion(undefined, () => 0);
+  assert.equal(first.id, QUIZ_BANK[0].id);
+  const next = pickQuizQuestion(first.id, () => 0);
+  assert.notEqual(next.id, first.id);
+
+  assert.equal(matchesQuizAnswer('Jawabannya ' + first.answerDisplay + '!', first.keywords), true);
+  assert.equal(matchesQuizAnswer('gak tau deh pak', first.keywords), false);
+});
+
+test('matchesCatchKeyword and createTapWar support viewer chase mini-game', () => {
+  assert.equal(matchesCatchKeyword('TANGKAP malingnya pak!'), true);
+  assert.equal(matchesCatchKeyword('ayo kejar terus'), true);
+  assert.equal(matchesCatchKeyword('sergap bang hansip'), true);
+  assert.equal(matchesCatchKeyword('makan nasi goreng dulu'), false);
+
+  const war = createTapWar('maling', 1000, 10, 10_000);
+  assert.equal(war.kind, 'maling');
+  assert.equal(war.goal, 10);
+  assert.equal(war.progress, 0);
+  assert.equal(war.endsAt, 11_000);
+  assert.equal(war.resolved, false);
+  assert.match(war.targetLabel, /Maling/i);
+});
+
+test('isDawnRoosterWindow detects 04:30 through 05:05 accurately', () => {
+  assert.equal(isDawnRoosterWindow(23 * 60), false);
+  assert.equal(isDawnRoosterWindow(4 * 60 + 29), false);
+  assert.equal(isDawnRoosterWindow(4 * 60 + 30), true);
+  assert.equal(isDawnRoosterWindow(5 * 60), true);
+  assert.equal(isDawnRoosterWindow(5 * 60 + 6), false);
+});
+
+test('parseChatCommand and pickPantun handle viewer slash/bang commands', () => {
+  assert.equal(parseChatCommand('!joget'), 'joget');
+  assert.equal(parseChatCommand('!KOPI panas'), 'kopi');
+  assert.equal(parseChatCommand('!senter'), 'senter');
+  assert.equal(parseChatCommand('!pantun dong'), 'pantun');
+  assert.equal(parseChatCommand('halo pak'), null);
+  assert.ok(pickPantun(() => 0).length > 10);
+});
+
+test('hall of fame merging, badge tiers, pos level, gift combos, and scenarios work accurately', () => {
+  assert.equal(resolveHallOfFameBadge(20), 'Warga Teladan');
+  assert.equal(resolveHallOfFameBadge(100), 'Penjaga Kompleks');
+  assert.equal(resolveHallOfFameBadge(250), 'Juragan Kopi');
+  assert.equal(resolveHallOfFameBadge(600), 'Bos Ronda');
+
+  let hof = updateHallOfFame([], 'budi', 'Budi', 120);
+  hof = updateHallOfFame(hof, 'budi', 'Budi', 400);
+  assert.equal(hof.length, 1);
+  assert.equal(hof[0].totalCoins, 520);
+  assert.equal(hof[0].totalGifts, 2);
+  assert.equal(hof[0].badge, 'Bos Ronda');
+
+  assert.equal(computePosLevel(0, 0), 0);
+  assert.equal(computePosLevel(100, 0), 1);
+  assert.equal(computePosLevel(220, 0), 2);
+  assert.equal(computePosLevel(500, 0), 3);
+
+  const c1 = nextGiftCombo(null, 'Siti', 'Mawar', 1000, 10_000);
+  assert.equal(c1.count, 1);
+  const c2 = nextGiftCombo(c1, 'Budi', 'Kopi', 5000, 10_000);
+  assert.equal(c2.count, 2);
+  const cReset = nextGiftCombo(c2, 'Nina', 'Donat', 20_000, 10_000);
+  assert.equal(cReset.count, 1);
+
+  assert.ok(SCENARIO_CONFIGS.start_live.presets.autoDemo === true);
+  assert.ok(SCENARIO_CONFIGS.hype.fireworks === true);
+  assert.equal(SCENARIO_CONFIGS.sahur.presets.theme, 'ramadan');
+});
+
+test('buildGuardCommentReply generates warm contextual Indonesian guard replies', () => {
+  const salam = buildGuardCommentReply('Assalamualaikum pak!', 'Budi Ojol', { guardName: 'Pak Darto' }, () => 0);
+  assert.match(salam, /Waalaikumsalam/i);
+  assert.match(salam, /Budi Ojol/);
+
+  const kopi = buildGuardCommentReply('Mau ngopi bareng nggak?', 'Siti', {}, () => 0);
+  assert.match(kopi, /kopi/i);
+  assert.match(kopi, /Siti/);
+
+  const padam = buildGuardCommentReply('Halo pak', 'Rizky', { blackoutActive: true }, () => 0);
+  assert.match(padam, /padam|gelap/i);
+
+  const general = buildGuardCommentReply('Lagi santai nih', 'Nina', {}, () => 0);
+  assert.match(general, /Nina/);
+});
+
 

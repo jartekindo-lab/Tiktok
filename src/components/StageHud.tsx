@@ -4,12 +4,17 @@ import {
   CloudRain,
   Crown,
   Heart,
+  HelpCircle,
   Moon,
+  Radio,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
+  Swords,
   Sunrise,
+  Trophy,
   Volume2,
+  X,
   Zap,
   ZapOff,
 } from 'lucide-react';
@@ -17,9 +22,13 @@ import { formatNightClock } from '../game/rules';
 import type { TtsStatusSnapshot } from '../game/tts';
 import type {
   DawnReport,
+  GiftComboState,
+  HallOfFameEntry,
   LivePoll,
+  LiveQuizState,
   SecurityStatus,
   SultanEntry,
+  TapWarState,
   WeatherMode,
 } from '../game/types';
 
@@ -38,8 +47,16 @@ interface StageHudProps {
   weatherMode?: WeatherMode;
   blackoutActive?: boolean;
   activePoll?: LivePoll | null;
+  activeTapWar?: TapWarState | null;
+  activeQuiz?: LiveQuizState | null;
   dawnReport?: DawnReport | null;
   onDismissDawnReport?: () => void;
+  posLevel?: number;
+  giftCombo?: GiftComboState | null;
+  tickerText?: string;
+  hallOfFame?: HallOfFameEntry[];
+  hallOfFameOpen?: boolean;
+  onCloseHallOfFame?: () => void;
   totalLikes?: number;
   nextMilestoneLikes?: number;
   milestoneStep?: number;
@@ -87,8 +104,16 @@ export function StageHud({
   weatherMode = 'clear',
   blackoutActive = false,
   activePoll = null,
+  activeTapWar = null,
+  activeQuiz = null,
   dawnReport = null,
   onDismissDawnReport,
+  posLevel = 0,
+  giftCombo = null,
+  tickerText = '',
+  hallOfFame = [],
+  hallOfFameOpen = false,
+  onCloseHallOfFame,
   totalLikes = 0,
   nextMilestoneLikes = 50,
   milestoneStep = 50,
@@ -181,7 +206,7 @@ export function StageHud({
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className="font-mono-num text-amber-200/90">{idx + 1}.</span>
-                    {entry.avatarUrl && (
+                    {entry.avatarUrl ? (
                       <img
                         src={entry.avatarUrl}
                         alt=""
@@ -191,6 +216,10 @@ export function StageHud({
                         }}
                         className="h-4 w-4 shrink-0 rounded-full object-cover ring-1 ring-amber-300/60"
                       />
+                    ) : (
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-400/85 text-[9px] font-bold text-slate-950">
+                        {(entry.nickname || entry.username).slice(0, 1).toUpperCase()}
+                      </span>
                     )}
                     <span className="truncate">{entry.nickname}</span>
                   </span>
@@ -235,8 +264,29 @@ export function StageHud({
                 style={{ width: `${milestonePct}%` }}
               />
             </div>
+            {posLevel > 0 && (
+              <div
+                data-testid="pos-level-badge"
+                className="mt-1.5 text-center text-[9.5px] font-bold tracking-wide text-amber-200"
+              >
+                ★ POS LV.{posLevel} {posLevel === 3 ? 'SULTAN' : posLevel === 2 ? 'VIP' : 'PRO'}
+              </div>
+            )}
           </div>
         </div>
+
+        {/* Gift Combo Streak badge */}
+        {giftCombo && giftCombo.count >= 2 && !dawnReport && (
+          <div
+            data-testid="gift-combo-badge"
+            className="mx-auto flex items-center gap-1.5 rounded-full border border-amber-300/80 bg-gradient-to-r from-rose-700/95 via-amber-600/95 to-rose-700/95 px-3.5 py-1 text-[11px] font-black tracking-wide text-white shadow-lg"
+          >
+            <Zap className="h-3.5 w-3.5 fill-yellow-200 text-yellow-200" aria-hidden="true" />
+            <span>
+              COMBO x{giftCombo.count}! · {giftCombo.lastUser}
+            </span>
+          </div>
+        )}
 
         {/* Blackout status notice */}
         {blackoutActive && (
@@ -305,6 +355,85 @@ export function StageHud({
             })()}
           </div>
         )}
+        {/* Tap War chase mini-game progress bar */}
+        {activeTapWar && !dawnReport && (
+          <div
+            data-testid="tap-war-card"
+            className={`rounded-xl border px-3 py-2 shadow-lg backdrop-blur-md ${
+              activeTapWar.resolved
+                ? activeTapWar.won
+                  ? 'border-emerald-400/60 bg-emerald-950/88'
+                  : 'border-rose-400/60 bg-rose-950/88'
+                : 'border-amber-400/55 bg-slate-950/85'
+            }`}
+          >
+            <div className="mb-1 flex items-center justify-between gap-2 text-[10.5px] font-bold">
+              <span className="flex items-center gap-1 truncate text-amber-200">
+                <Swords className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                <span className="truncate">Kejar {activeTapWar.targetLabel}!</span>
+              </span>
+              <span className="font-mono-num shrink-0 text-white">
+                {activeTapWar.resolved
+                  ? activeTapWar.won
+                    ? 'TERTANGKAP!'
+                    : 'KABUR!'
+                  : `${activeTapWar.progress}/${activeTapWar.goal}`}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800/90">
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${
+                  activeTapWar.won
+                    ? 'bg-emerald-400'
+                    : activeTapWar.resolved
+                      ? 'bg-rose-400'
+                      : 'bg-gradient-to-r from-amber-400 to-rose-400'
+                }`}
+                style={{
+                  width: `${Math.min(100, Math.round((activeTapWar.progress / Math.max(1, activeTapWar.goal)) * 100))}%`,
+                }}
+              />
+            </div>
+            {!activeTapWar.resolved && (
+              <div className="mt-1 text-[9.5px] text-amber-100/85">
+                Tap layar atau komen &ldquo;tangkap&rdquo; / &ldquo;kejar&rdquo; bareng!
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Live Quiz / Tebak Receh Ronda card */}
+        {activeQuiz && !dawnReport && (
+          <div
+            data-testid="live-quiz-card"
+            className="rounded-xl border border-violet-300/45 bg-slate-950/86 px-3 py-2 shadow-lg backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold tracking-wider text-violet-200 uppercase">
+              <span className="flex items-center gap-1">
+                <HelpCircle className="h-3.5 w-3.5 shrink-0 text-violet-300" aria-hidden="true" />
+                <span>Kuis Ronda</span>
+              </span>
+              <span className="font-mono-num shrink-0 text-amber-200">
+                {activeQuiz.resolved ? 'SELESAI' : '+25 koin'}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[11px] font-semibold leading-snug text-white">
+              {activeQuiz.question}
+            </div>
+            {activeQuiz.resolved ? (
+              <div className="mt-1 text-[10px] font-medium text-emerald-200">
+                {activeQuiz.winnerName
+                  ? `Pemenang: ${activeQuiz.winnerName} · Jawaban: ${activeQuiz.answerDisplay}`
+                  : `Jawaban: ${activeQuiz.answerDisplay}`}
+              </div>
+            ) : (
+              <div className="mt-0.5 text-[9.5px] text-violet-200/80">
+                Petunjuk: {activeQuiz.hint}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Transient Event Toast in normal flow so it never overlaps blackout or poll cards */}
         {activeBanner && !dawnReport && (
           <div
@@ -390,6 +519,52 @@ export function StageHud({
         </div>
       )}
 
+      {/* Hall of Fame permanent cross-shift modal */}
+      {hallOfFameOpen && (
+        <div
+          data-testid="hof-modal"
+          className="pointer-events-auto absolute inset-x-4 top-1/2 z-30 -translate-y-1/2 rounded-2xl border border-amber-300/55 bg-[#121a2d]/96 p-4 text-slate-100 shadow-2xl backdrop-blur-md"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+            <div className="flex items-center gap-1.5 text-amber-300">
+              <Trophy className="h-4.5 w-4.5" aria-hidden="true" />
+              <h3 className="font-display text-sm font-bold tracking-wide">Hall of Fame RT 04</h3>
+            </div>
+            {onCloseHallOfFame && (
+              <button
+                type="button"
+                onClick={onCloseHallOfFame}
+                aria-label="Tutup Hall of Fame"
+                className="cursor-pointer rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <ol className="ronda-scroll mt-2.5 flex max-h-60 flex-col gap-1.5 overflow-y-auto pr-1 text-[11px]">
+            {hallOfFame.map((item, idx) => (
+              <li
+                key={item.username}
+                className="flex items-center justify-between gap-2 rounded-xl border border-white/8 bg-slate-900/80 px-2.5 py-1.5"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="font-mono-num text-[11px] font-bold text-amber-300">
+                    #{idx + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold text-white">{item.nickname}</div>
+                    <div className="text-[9.5px] text-emerald-300">{item.badge}</div>
+                  </div>
+                </div>
+                <span className="font-mono-num shrink-0 font-bold text-amber-200">
+                  {item.totalCoins}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       {/* Subtle live TTS subtitle caption when speaking */}
       {ttsState &&
         (ttsState.status === 'speaking' || ttsState.status === 'loading') &&
@@ -398,7 +573,13 @@ export function StageHud({
             data-testid="tts-caption"
             aria-live="polite"
             className={`pointer-events-none absolute inset-x-3 z-20 flex items-start gap-2 rounded-xl border border-amber-300/35 bg-[#111928]/92 px-3 py-2 text-[11px] leading-snug text-amber-50 shadow-lg ${
-              obsMode ? 'bottom-3' : 'bottom-9'
+              tickerText.trim()
+                ? obsMode
+                  ? 'bottom-10'
+                  : 'bottom-16'
+                : obsMode
+                  ? 'bottom-3'
+                  : 'bottom-9'
             }`}
           >
             <Volume2
@@ -414,16 +595,37 @@ export function StageHud({
           </div>
         )}
 
-      {/* Subtle bottom keyword reminder inside safe margin (hidden in OBS clean mode) */}
-      {!obsMode && (
-        <div
-          data-testid="hud-bottom-bar"
-          className="flex items-center justify-between rounded-lg bg-slate-950/65 px-2.5 py-1 text-[10.5px] font-medium text-amber-100/90 backdrop-blur-[2px]"
-        >
-          <span className="truncate">Komen: &ldquo;assalamualaikum&rdquo; / &ldquo;lewat pak&rdquo;</span>
-          <span className="shrink-0 font-mono-num text-amber-200/90">T: TTS · O: OBS · H: Panel</span>
-        </div>
-      )}
+      {/* Bottom stacked area: Running Text Ticker + safe margin keyword bar */}
+      <div className="flex flex-col gap-1">
+        {tickerText.trim() && (
+          <div
+            data-testid="running-ticker"
+            className="flex items-center overflow-hidden rounded-lg border border-amber-300/35 bg-[#141c2c]/88 text-[10.5px] font-semibold text-amber-100 shadow-md"
+          >
+            <span className="flex shrink-0 items-center gap-1 bg-rose-700 px-2 py-0.5 text-[9.5px] font-black tracking-wider text-white uppercase">
+              <Radio className="h-2.5 w-2.5" aria-hidden="true" />
+              INFO RT
+            </span>
+            <div className="min-w-0 flex-1 overflow-hidden py-0.5">
+              <span className="animate-ticker-marquee px-4">{tickerText}</span>
+            </div>
+          </div>
+        )}
+
+        {!obsMode && (
+          <div
+            data-testid="hud-bottom-bar"
+            className="flex items-center justify-between rounded-lg bg-slate-950/65 px-2.5 py-1 text-[10.5px] font-medium text-amber-100/90 backdrop-blur-[2px]"
+          >
+            <span className="truncate">
+              Komen: &ldquo;assalamualaikum&rdquo; / !joget / !pantun
+            </span>
+            <span className="shrink-0 font-mono-num text-amber-200/90">
+              T: TTS · O: OBS · H: Panel
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
