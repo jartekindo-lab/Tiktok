@@ -3,17 +3,23 @@ import assert from 'node:assert/strict';
 import {
   addEventIdIfNew,
   advanceNightClock,
+  applyBossDamage,
   applyLikeEnergy,
   buildGuardCommentReply,
   censorProfanity,
   classifyGiftTier,
   computePosLevel,
+  computeSocialWelcomeLine,
   computeTimeOfDayPalette,
+  createBossBattle,
   createPoll,
   createTapWar,
+  createTrial,
   drainEnergy,
   formatNightClock,
+  generateFunnyKtp,
   isDawnRoosterWindow,
+  matchesBossAttackKeyword,
   matchesCatchKeyword,
   matchesQuizAnswer,
   matchesSpawnKeyword,
@@ -21,6 +27,8 @@ import {
   normalizeIncomingTikFinityPayload,
   parseChatCommand,
   parsePollVote,
+  parseTrialVote,
+  pickDuetExchange,
   pickKtpInspection,
   pickPantun,
   pickQuizQuestion,
@@ -30,7 +38,9 @@ import {
   resolveHallOfFameBadge,
   resolveLikeMilestone,
   resolvePollWinner,
+  resolveResidentRank,
   resolveSecurityStatus,
+  resolveTrialVerdict,
   SCENARIO_CONFIGS,
   updateHallOfFame,
   updateLeaderboard,
@@ -331,6 +341,115 @@ test('buildGuardCommentReply generates warm contextual Indonesian guard replies'
 
   const general = buildGuardCommentReply('Lagi santai nih', 'Nina', {}, () => 0);
   assert.match(general, /Nina/);
+});
+
+test('normalizeIncomingTikFinityPayload parses follow, share, and member/join events', () => {
+  const fol = normalizeIncomingTikFinityPayload(
+    { event: 'follow', data: { uniqueId: 'rizky_warga', nickname: 'Rizky' } },
+    'tikfinity',
+    100
+  );
+  assert.equal(fol?.type, 'follow');
+  assert.equal(fol?.nickname, 'Rizky');
+
+  const sh = normalizeIncomingTikFinityPayload(
+    { event: 'share', data: { uniqueId: 'siti_kos' } },
+    'tikfinity',
+    200
+  );
+  assert.equal(sh?.type, 'share');
+
+  const jn = normalizeIncomingTikFinityPayload(
+    { event: 'member', data: { uniqueId: 'andi_baru', nickname: 'Andi' } },
+    'tikfinity',
+    300
+  );
+  assert.equal(jn?.type, 'join');
+});
+
+test('generateFunnyKtp creates deterministic 16-digit NIK and marks VIP Sultans', () => {
+  const k1 = generateFunnyKtp('budi_ojol', 'Budi Ojol', 3, undefined, false, 'k1');
+  const k2 = generateFunnyKtp('budi_ojol', 'Budi Ojol', 3, undefined, false, 'k2');
+  assert.equal(k1.nik, k2.nik);
+  assert.match(k1.nik, /^\d{16}$/);
+  assert.equal(k1.visitCount, 3);
+  assert.equal(k1.isVip, false);
+
+  const vip = generateFunnyKtp('sultan_rt', 'Pak RT', 7, undefined, true, 'kv');
+  assert.equal(vip.isVip, true);
+  assert.match(vip.pekerjaan, /Sultan/i);
+});
+
+test('Boss Battle creation, attack keyword matching, damage accumulation, and win state', () => {
+  assert.equal(matchesBossAttackKeyword('Ayo SERANG bareng warga!'), true);
+  assert.equal(matchesBossAttackKeyword('halo pak'), false);
+
+  const boss = createBossBattle('maling_jumbo', 1000, 100, 45_000);
+  assert.equal(boss.hp, 100);
+  assert.equal(boss.resolved, false);
+
+  const b1 = applyBossDamage(boss, 35, 'Budi', 1200, 35);
+  assert.equal(b1.hp, 65);
+  assert.equal(b1.topAttacker, 'Budi');
+  assert.equal(b1.topDamage, 35);
+  assert.equal(b1.resolved, false);
+
+  const b2 = applyBossDamage(b1, 80, 'Siti', 1500, 80);
+  assert.equal(b2.hp, 0);
+  assert.equal(b2.topAttacker, 'Siti');
+  assert.equal(b2.resolved, true);
+  assert.equal(b2.won, true);
+});
+
+test('pickDuetExchange and computeSocialWelcomeLine produce contextual dialogue', () => {
+  const rain = pickDuetExchange({ weatherMode: 'rain' }, () => 0, 500);
+  assert.equal(rain.topic, 'hujan');
+  assert.equal(rain.lines.length, 2);
+
+  const normal = pickDuetExchange({ guardName: 'Pak Darto' }, () => 0, 600);
+  assert.equal(normal.lines.length, 2);
+  assert.match(normal.lines[1].text, /Darto/);
+
+  const folLine = computeSocialWelcomeLine('follow', 'Budi', 'Pak Darto', 1, () => 0);
+  assert.match(folLine, /follow/i);
+
+  const joinRepeat = computeSocialWelcomeLine('join', 'Siti', 'Pak Darto', 4, () => 0);
+  assert.match(joinRepeat, /ke-4/);
+});
+
+test('resolveResidentRank tiers warga from baru -> kos -> rt -> sultan and attaches to KTP', () => {
+  assert.equal(resolveResidentRank(1, 0, false).id, 'baru');
+  assert.equal(resolveResidentRank(2, 0, false).id, 'kos');
+  assert.equal(resolveResidentRank(1, 10, false).id, 'kos');
+  assert.equal(resolveResidentRank(6, 0, false).id, 'rt');
+  assert.equal(resolveResidentRank(1, 40, false).id, 'rt');
+  assert.equal(resolveResidentRank(1, 150, false).id, 'sultan');
+  assert.equal(resolveResidentRank(1, 0, true).id, 'sultan');
+
+  const ktp = generateFunnyKtp('budi', 'Budi', 7, undefined, false, 'k-rank', undefined, 0);
+  assert.equal(ktp.rank?.id, 'rt');
+  assert.equal(ktp.rank?.label, 'Pak RT');
+});
+
+test('Sidang Warga Bandel trial creation, vote parsing, and verdict resolution work cleanly', () => {
+  assert.equal(parseTrialVote('1'), 'pushup');
+  assert.equal(parseTrialVote('!pushup pak'), 'pushup');
+  assert.equal(parseTrialVote('2'), 'kopi');
+  assert.equal(parseTrialVote('!kopi pahit'), 'kopi');
+  assert.equal(parseTrialVote('3'), 'bebas');
+  assert.equal(parseTrialVote('bebasin aja'), 'bebas');
+  assert.equal(parseTrialVote('halo pak'), null);
+
+  const trial = createTrial('@budi_ojol', undefined, 1000, 20_000, () => 0);
+  assert.equal(trial.defendantName, 'budi_ojol');
+  assert.equal(trial.resolved, false);
+  assert.equal(resolveTrialVerdict(trial), 'pushup');
+
+  trial.votes = { pushup: 1, kopi: 4, bebas: 2 };
+  assert.equal(resolveTrialVerdict(trial), 'kopi');
+
+  trial.votes = { pushup: 1, kopi: 2, bebas: 5 };
+  assert.equal(resolveTrialVerdict(trial), 'bebas');
 });
 
 

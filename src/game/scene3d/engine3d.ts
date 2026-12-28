@@ -14,6 +14,8 @@ import {
 } from '../rules';
 import { soundEngine } from '../sound';
 import type {
+  BossBattleState,
+  BossKind,
   CameraPreset,
   ChatCommandKind,
   DisturbanceType,
@@ -21,17 +23,22 @@ import type {
   GuardUniform,
   KtpInspection,
   ResidentOutfit,
+  ResidentRankId,
   ServerGameSnapshot,
   SoundboardEffect,
   TikTokGameEvent,
+  TrialVerdict,
+  VendorCartKind,
   VillageTheme,
   WeatherMode,
 } from '../types';
 import {
   buildAnjingKampung3D,
   buildBangHansip3D,
+  buildBoss3D,
   buildFightingCats3D,
   buildHouse3D,
+  buildLightningBolt3D,
   buildMalingAyam3D,
   buildMotorBrong3D,
   buildNasgorCart3D,
@@ -47,6 +54,7 @@ import {
   buildTropicalTree3D,
   createBeveledBoxGeo,
   updateRtBoardCanvas,
+  type BossRig,
   type DogRig,
   type HansipRig,
   type MalingRig,
@@ -96,6 +104,8 @@ interface ResidentActor {
   speechTimer: number;
   facing: number;
   sneaking: boolean;
+  rank: ResidentRankId;
+  pushupTimer?: number;
   ktp: KtpInspection;
   ktpChecked: boolean;
   labelEl: HTMLDivElement;
@@ -106,6 +116,7 @@ interface ResidentActor {
 
 interface DisturbanceActor {
   kind: DisturbanceType;
+  vendorVariant?: VendorCartKind;
   group: THREE.Group;
   nasgorRig?: NasgorCartRig;
   malingRig?: MalingRig;
@@ -185,6 +196,9 @@ export class PosRonda3DEngine {
   private currentTheme: VillageTheme = 'normal';
   private agustusanGroup!: THREE.Group;
   private ramadanGroup!: THREE.Group;
+  private kliwonGroup!: THREE.Group;
+  private kliwonWisps: THREE.Mesh[] = [];
+  private lightningBolt!: THREE.Group;
   private posUpgradeL1!: THREE.Group;
   private posUpgradeL2!: THREE.Group;
   private posUpgradeL3!: THREE.Group;
@@ -230,9 +244,12 @@ export class PosRonda3DEngine {
   private lightningTimer = 9.5;
   private lightningFlash = 0;
 
-  // Guard & dog floating label DOM
+  // Guard, hansip & dog floating label DOM
   private guardLabelEl: HTMLDivElement | null = null;
   private guardBubbleEl: HTMLDivElement | null = null;
+  private hansipBubbleEl: HTMLDivElement | null = null;
+  private hansipSpeech = '';
+  private hansipSpeechTimer = 0;
   private guardZzzEl: HTMLDivElement | null = null;
   private dogBubbleEl: HTMLDivElement | null = null;
   private dogBarkTimer = 0;
@@ -240,12 +257,31 @@ export class PosRonda3DEngine {
   // Dynamic actors
   private residents: ResidentActor[] = [];
   private disturbance: DisturbanceActor | null = null;
+  private bossRig: BossRig | null = null;
+  private bossKind: BossKind | null = null;
+  private bossActive = false;
+  private bossHitFlash = 0;
+  private bossLastHitSeen = 0;
+  private bossDefeatTimer = 0;
   private particles: FloatingParticle3D[] = [];
   private particleCursor = 0;
   private smokePool: SmokePuff3D[] = [];
   private smokeCursor = 0;
   private smokeAccum = 0;
+  private steamAccum = 0;
   private fireflies: Firefly3D[] = [];
+  private trees: THREE.Object3D[] = [];
+  private moths: Array<{
+    mesh: THREE.Group;
+    wingL: THREE.Mesh;
+    wingR: THREE.Mesh;
+    centerX: number;
+    centerY: number;
+    centerZ: number;
+    radius: number;
+    speed: number;
+    phase: number;
+  }> = [];
   private clouds: THREE.Object3D[] = [];
   private residentSeq = 0;
 
@@ -280,6 +316,9 @@ export class PosRonda3DEngine {
   private boardMessage = '';
   private topSultanName = 'Pak RT Sultan';
   private vipUsernames = new Set<string>();
+  private rankMap = new Map<string, ResidentRankId>();
+  private highlightTimer = 0;
+  private highlightTarget = { x: 0, y: 2.35, zoom: -2.2 };
   private avatarMap = new Map<string, string>();
   private raidEndsAt = 0;
   private disturbanceEndsAt = 0;
@@ -599,6 +638,12 @@ export class PosRonda3DEngine {
       'pointer-events-none absolute top-0 left-0 hidden max-w-[186px] whitespace-normal rounded-lg border border-slate-900 bg-amber-100 px-2.5 py-1 text-center text-[10.5px] font-bold leading-tight text-slate-900 shadow-lg will-change-transform';
     el.appendChild(gBubble);
     this.guardBubbleEl = gBubble;
+
+    const hBubble = document.createElement('div');
+    hBubble.className =
+      'pointer-events-none absolute top-0 left-0 hidden max-w-[172px] whitespace-normal rounded-lg border border-slate-900 bg-sky-100 px-2.5 py-1 text-center text-[10.5px] font-bold leading-tight text-slate-900 shadow-lg will-change-transform';
+    el.appendChild(hBubble);
+    this.hansipBubbleEl = hBubble;
 
     const gZzz = document.createElement('div');
     gZzz.className =
@@ -982,36 +1027,26 @@ export class PosRonda3DEngine {
     posPool.position.set(-2.0, 0.036, 0.85);
     this.scene.add(posPool);
 
-    // 7. Tropical Organic Trees peeking warmly between houses
-    this.scene.add(
-      (() => {
-        const t = buildTropicalTree3D(1.05, 0x285b46);
-        t.position.set(-5.6, 0, -3.2);
-        return t;
-      })(),
-      (() => {
-        const t = buildTropicalTree3D(1.12, 0x2d654d);
-        t.position.set(5.4, 0, -3.3);
-        return t;
-      })(),
-      (() => {
-        const t = buildTropicalTree3D(0.95, 0x235243);
-        t.position.set(-1.9, 0, -8.5);
-        return t;
-      })(),
-      (() => {
-        const t = buildTropicalTree3D(0.9, 0x2b5f49);
-        t.position.set(2.3, 0, -8.2);
-        return t;
-      })()
-    );
+    // 7. Tropical Organic Trees peeking warmly between houses (saved for wind sway)
+    const treeSpecs: Array<[number, number, number, number, number]> = [
+      [-5.6, 0, -3.2, 1.05, 0x285b46],
+      [5.4, 0, -3.3, 1.12, 0x2d654d],
+      [-1.9, 0, -8.5, 0.95, 0x235243],
+      [2.3, 0, -8.2, 0.9, 0x2b5f49],
+    ];
+    for (const [tx, ty, tz, sc, col] of treeSpecs) {
+      const t = buildTropicalTree3D(sc, col);
+      t.position.set(tx, ty, tz);
+      this.scene.add(t);
+      this.trees.push(t);
+    }
 
     // 8. Curved gooseneck street lamp post on right edge
     const lamp = buildStreetLamp3D(this.textures);
     lamp.group.position.set(4.2, 0.12, 0.2);
     this.scene.add(lamp.group);
 
-    // 9. Ambient glowing fireflies + streetlamp dust motes
+    // 9. Ambient glowing fireflies + streetlamp dust motes + fluttering moths (laron)
     const ffGeo = new THREE.SphereGeometry(0.04, 6, 6);
     const ffMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     for (let i = 0; i < 10; i++) {
@@ -1028,6 +1063,44 @@ export class PosRonda3DEngine {
         baseZ,
         phase: i * 1.3,
         speed: 0.75 + (i % 3) * 0.3,
+      });
+    }
+
+    // Fluttering moths / laron orbiting porch bulb (-2.11, 2.16, -0.65) and streetlamp (3.25, 4.4, 0.2)
+    const wingGeo = new THREE.PlaneGeometry(0.07, 0.045);
+    const mothMat = new THREE.MeshBasicMaterial({
+      color: 0xfef3c7,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const mothCenters: Array<[number, number, number, number]> = [
+      [-2.11, 2.16, -0.65, 0.34],
+      [-2.11, 2.08, -0.65, 0.44],
+      [-2.11, 2.22, -0.65, 0.28],
+      [3.25, 4.35, 0.2, 0.42],
+      [3.25, 4.2, 0.2, 0.52],
+    ];
+    for (let i = 0; i < mothCenters.length; i++) {
+      const [cx, cy, cz, rad] = mothCenters[i];
+      const mg = new THREE.Group();
+      const wingL = new THREE.Mesh(wingGeo, mothMat);
+      wingL.position.x = -0.032;
+      const wingR = new THREE.Mesh(wingGeo, mothMat);
+      wingR.position.x = 0.032;
+      mg.add(wingL, wingR);
+      mg.position.set(cx + rad, cy, cz);
+      this.scene.add(mg);
+      this.moths.push({
+        mesh: mg,
+        wingL,
+        wingR,
+        centerX: cx,
+        centerY: cy,
+        centerZ: cz,
+        radius: rad,
+        speed: 2.2 + (i % 3) * 0.65,
+        phase: i * 1.65,
       });
     }
 
@@ -1159,6 +1232,50 @@ export class PosRonda3DEngine {
     }
     this.ramadanGroup.visible = false;
     this.scene.add(this.ramadanGroup);
+
+    // 16a. Seasonal theme props: Malam Jumat Kliwon emerald ghost wisps & eerie ground mist
+    this.kliwonGroup = new THREE.Group();
+    const mistPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false,
+      })
+    );
+    mistPlane.rotation.x = -Math.PI / 2;
+    mistPlane.position.set(0, 0.28, -0.5);
+    this.kliwonGroup.add(mistPlane);
+    const wispGeo = new THREE.SphereGeometry(0.14, 10, 8);
+    const wispCoords: Array<[number, number, number]> = [
+      [-3.4, 2.4, -2.5],
+      [-0.8, 3.1, -3.2],
+      [2.6, 2.6, -2.1],
+      [3.8, 1.9, 1.4],
+      [-2.2, 1.7, 2.2],
+    ];
+    for (let i = 0; i < wispCoords.length; i++) {
+      const [wx, wy, wz] = wispCoords[i];
+      const wisp = new THREE.Mesh(
+        wispGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0x34d399 : 0xa78bfa,
+          transparent: true,
+          opacity: 0.78,
+        })
+      );
+      wisp.position.set(wx, wy, wz);
+      this.kliwonWisps.push(wisp);
+      this.kliwonGroup.add(wisp);
+    }
+    this.kliwonGroup.visible = false;
+    this.scene.add(this.kliwonGroup);
+
+    // 16a2. Dramatic 3D lightning bolt flashed during storms & Guntur soundboard
+    this.lightningBolt = buildLightningBolt3D();
+    this.lightningBolt.position.set(-1.6, 0.2, -5.8);
+    this.scene.add(this.lightningBolt);
 
     // 16b. Pos Ronda Upgrade Props (Level 1: Fan & Lounge Chair, Level 2: VIP Banner & Disco Bulbs, Level 3: Golden Hajatan Tent)
     this.posUpgradeL1 = new THREE.Group();
@@ -1414,6 +1531,8 @@ export class PosRonda3DEngine {
       this.vipUsernames.add(key);
       if (entry.avatarUrl) this.avatarMap.set(key, entry.avatarUrl);
     }
+
+    this.syncBoss(snapshot.activeBoss ?? null);
   }
 
   public setTtsSpeaking(speaking: boolean): void {
@@ -1468,6 +1587,7 @@ export class PosRonda3DEngine {
     this.currentTheme = theme;
     this.agustusanGroup.visible = theme === 'agustusan';
     this.ramadanGroup.visible = theme === 'ramadan';
+    this.kliwonGroup.visible = theme === 'kliwon';
     for (const b of this.fairyBulbs) {
       let hex = 0xfef08a;
       let haloHex = 0xfde047;
@@ -1486,6 +1606,9 @@ export class PosRonda3DEngine {
     }
     if (prev !== theme && theme === 'ramadan') {
       soundEngine.playBedug();
+    } else if (prev !== theme && theme === 'kliwon') {
+      this.lightningFlash = 0.85;
+      soundEngine.playThunder();
     }
   }
 
@@ -1574,6 +1697,105 @@ export class PosRonda3DEngine {
       this.setGuardSpeech('DUG! DUG! Sahur!', 2.2);
     } else if (effect === 'kokok') {
       this.setGuardSpeech('Kukuruyuk! Subuh!', 2.2);
+    } else if (effect === 'dehem') {
+      this.guardAlertJump = 0.3;
+      this.setGuardSpeech('Ehem! KTP mana?', 2.0);
+    } else if (effect === 'tingting') {
+      this.setGuardSpeech('Bakso lewat!', 2.2);
+    } else if (effect === 'tektek') {
+      this.setGuardSpeech('Nasgor bang!', 2.2);
+    } else if (effect === 'tepuk') {
+      this.burstParticles(0.0, 2.2, 0.8, 14, 0xfde047, 0x34d399);
+      this.setGuardSpeech('Mantap warga!', 2.2);
+    }
+  }
+
+  public triggerHighlightCamera(x: number, y: number, zoom: number, durationSec = 3.6): void {
+    this.highlightTarget = { x, y, zoom };
+    this.highlightTimer = Math.max(this.highlightTimer, durationSec);
+  }
+
+  public triggerVendorPass(kind: VendorCartKind): void {
+    const label = kind === 'bakso' ? 'Bakso Malang' : 'Nasi Goreng';
+    if (this.disturbance) {
+      this.scene.remove(this.disturbance.group);
+      this.disturbance.bubbleEl.remove();
+      this.disturbance = null;
+    }
+    const bubbleEl = document.createElement('div');
+    bubbleEl.className =
+      'pointer-events-none absolute top-0 left-0 max-w-[168px] whitespace-nowrap rounded-lg border-2 border-amber-400 bg-slate-950/92 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-200 shadow-lg will-change-transform';
+    const text = kind === 'bakso' ? 'TING-TING! Bakso!' : 'TEK-TEK! Nasgor!';
+    bubbleEl.textContent = text;
+    this.overlayContainer?.appendChild(bubbleEl);
+    const built = buildNasgorCart3D(this.textures, !this.isSoftwareGl, kind);
+    built.group.position.set(5.4, 0.04, 3.05);
+    this.scene.add(built.group);
+    this.disturbance = {
+      kind: 'nasgor',
+      vendorVariant: kind,
+      group: built.group,
+      nasgorRig: built,
+      x: 5.4,
+      z: 3.05,
+      elapsed: 0,
+      subTimer: 0,
+      state: 'enter',
+      bubbleEl,
+      text,
+    };
+    this.setGuardSpeech(kind === 'bakso' ? 'Bakso bang, komplit!' : 'Nasgor pedas satu!', 3.2);
+    if (kind === 'bakso') soundEngine.playTingTing();
+    else soundEngine.playTekTek();
+    this.triggerHighlightCamera(0.45, 2.05, -2.0, 3.4);
+    this.onBanner?.(
+      `Gerobak ${label} Lewat!`,
+      kind === 'bakso' ? 'Ting-ting! Kuah panas depan pos!' : 'Tek-tek! Pesan dulu warga!',
+      kind === 'bakso' ? 'emerald' : 'amber'
+    );
+  }
+
+  public triggerTrialVerdict(defendantName: string, verdict: TrialVerdict): void {
+    const clean = defendantName.toLowerCase();
+    const match = this.residents.find(
+      (r) => r.nickname.toLowerCase().includes(clean) || r.username.toLowerCase().includes(clean)
+    );
+    if (verdict === 'pushup') {
+      soundEngine.playLaugh();
+      this.setGuardSpeech(`Push-up 10x, ${defendantName}!`, 3.6);
+      this.triggerHighlightCamera(-0.15, 1.9, -2.5, 3.6);
+      if (match) {
+        match.pushupTimer = 4.5;
+        match.speech = 'Ampun pak! 1..2..3!';
+        match.speechTimer = 4.0;
+      } else {
+        this.spawnResident(defendantName, defendantName, 'Siap push-up pak!', 0.45, undefined, 'baru');
+        const spawned = this.residents[this.residents.length - 1];
+        if (spawned) {
+          spawned.phase = 'waiting';
+          spawned.waitTimer = 4.6;
+          spawned.pushupTimer = 4.5;
+        }
+      }
+    } else if (verdict === 'kopi') {
+      this.flyingCupActive = true;
+      this.flyingCupT = 0;
+      this.flyingCup.visible = true;
+      soundEngine.playCoffee();
+      this.setGuardSpeech(`Nih kopi pahit, ${defendantName}!`, 3.6);
+      this.triggerHighlightCamera(-0.9, 2.0, -2.4, 3.2);
+      if (match) {
+        match.speech = 'Pahit banget pak!';
+        match.speechTimer = 3.5;
+      }
+    } else {
+      soundEngine.playApplause();
+      this.triggerFireworks();
+      this.setGuardSpeech(`${defendantName} bebas! Jangan lupa salam!`, 3.4);
+      if (match) {
+        match.speech = 'Alhamdulillah bebas!';
+        match.speechTimer = 3.4;
+      }
     }
   }
 
@@ -1643,12 +1865,16 @@ export class PosRonda3DEngine {
     const now = Date.now();
     if (event.type === 'comment') {
       if (event.shouldSpawnResident) {
+        if (event.rank) {
+          this.rankMap.set((event.username || '').toLowerCase(), event.rank.id);
+        }
         this.spawnResident(
           event.username,
           event.nickname,
           event.comment || 'Assalamualaikum pak!',
           undefined,
-          event.ktp
+          event.ktp,
+          event.rank?.id
         );
         soundEngine.playSpawn();
       }
@@ -1873,7 +2099,8 @@ export class PosRonda3DEngine {
     nickname: string,
     comment: string,
     overrideX?: number,
-    ktpInfo?: KtpInspection
+    ktpInfo?: KtpInspection,
+    rankOverride?: ResidentRankId
   ): void {
     if (this.residents.length >= 8) {
       const old = this.residents.shift()!;
@@ -1887,8 +2114,13 @@ export class PosRonda3DEngine {
     const outfit = OUTFITS[this.residentSeq % OUTFITS.length];
     const rig = buildResident3D(outfit, this.textures, this.residentSeq, !this.isSoftwareGl);
     const userKey = username.toLowerCase();
+    const resolvedRank: ResidentRankId =
+      rankOverride || (this.vipUsernames.has(userKey) ? 'sultan' : this.rankMap.get(userKey) || 'baru');
     rig.umbrella.visible = this.weatherMode === 'rain';
-    rig.vipCrown.visible = this.vipUsernames.has(userKey);
+    rig.vipCrown.visible = resolvedRank === 'sultan' || this.vipUsernames.has(userKey);
+    rig.rankSling.visible = resolvedRank === 'kos';
+    rig.rankPeci.visible = resolvedRank === 'rt';
+    rig.rankAura.visible = resolvedRank === 'sultan' || this.vipUsernames.has(userKey);
     const startX = overrideX ?? 4.35 + (this.residentSeq % 3) * 0.4;
     const laneZ = 1.35 + (this.residentSeq % 3) * 0.48;
     rig.group.position.set(startX, 0.04, laneZ);
@@ -1961,6 +2193,7 @@ export class PosRonda3DEngine {
       speechTimer: 3.8,
       facing: -1,
       sneaking: false,
+      rank: resolvedRank,
       ktp,
       ktpChecked: false,
       labelEl,
@@ -1973,6 +2206,71 @@ export class PosRonda3DEngine {
   public setGuardSpeech(text: string, duration: number): void {
     this.guardSpeech = text;
     this.guardSpeechTimer = duration;
+  }
+
+  public setHansipSpeech(text: string, duration: number): void {
+    this.hansipSpeech = text;
+    this.hansipSpeechTimer = duration;
+  }
+
+  public triggerBossHitEffect(): void {
+    this.bossHitFlash = 1.0;
+    this.trauma = Math.min(1, this.trauma + 0.22);
+    const bx = this.bossRig ? this.bossRig.group.position.x : 0.45;
+    const bz = this.bossRig ? this.bossRig.group.position.z : 2.68;
+    this.burstParticles(bx, 1.5, bz, 12, 0xfef08a, 0xf43f5e);
+    soundEngine.playBossHit();
+  }
+
+  public syncBoss(boss: BossBattleState | null): void {
+    if (!boss) {
+      if (this.bossRig) {
+        this.scene.remove(this.bossRig.group);
+        this.bossRig = null;
+      }
+      this.bossKind = null;
+      this.bossActive = false;
+      this.bossLastHitSeen = 0;
+      this.bossDefeatTimer = 0;
+      return;
+    }
+
+    if (!this.bossRig || this.bossKind !== boss.kind) {
+      if (this.bossRig) this.scene.remove(this.bossRig.group);
+      this.bossRig = buildBoss3D(boss.kind, this.textures, !this.isSoftwareGl);
+      this.bossRig.group.position.set(0.45, 0.04, 2.68);
+      this.bossRig.group.rotation.y = -0.68;
+      this.scene.add(this.bossRig.group);
+      this.bossKind = boss.kind;
+      this.bossLastHitSeen = boss.lastHitAt;
+      this.bossDefeatTimer = 0;
+      if (!boss.resolved) {
+        this.bossActive = true;
+        this.trauma = Math.min(1, this.trauma + 0.55);
+        this.dogBarkTimer = 4.0;
+        this.setGuardSpeech(`SIAGA! ${boss.name}!`, 3.4);
+        soundEngine.playBossRoar();
+      }
+    }
+
+    if (boss.lastHitAt > this.bossLastHitSeen) {
+      this.bossLastHitSeen = boss.lastHitAt;
+      this.triggerBossHitEffect();
+    }
+
+    if (boss.resolved) {
+      if (this.bossActive && boss.won) {
+        this.bossDefeatTimer = 1.6;
+        this.burstParticles(0.45, 1.6, 2.68, 24, 0xfef08a, 0x34d399);
+        this.triggerFireworks();
+        this.triggerHighlightCamera(0.4, 2.1, -2.2, 3.8);
+        soundEngine.playApplause();
+        this.setGuardSpeech(`MENANG! ${boss.name} tumbang!`, 3.6);
+      }
+      this.bossActive = false;
+    } else {
+      this.bossActive = true;
+    }
   }
 
   private burstParticles(
@@ -2054,6 +2352,12 @@ export class PosRonda3DEngine {
     const flashBoost = this.lightningFlash > 0.72 || (this.lightningFlash > 0.3 && this.lightningFlash < 0.44)
       ? this.lightningFlash
       : this.lightningFlash * 0.35;
+    if (this.lightningBolt) {
+      this.lightningBolt.visible = this.lightningFlash > 0.62;
+      if (this.lightningBolt.visible) {
+        this.lightningBolt.rotation.z = Math.sin(this.elapsed * 40) * 0.08;
+      }
+    }
     const dimFactor = this.blackoutActive ? 0.16 : 1.0;
 
     this.skyUniforms.uZenith.value.setRGB(
@@ -2180,7 +2484,7 @@ export class PosRonda3DEngine {
       }
     }
 
-    // Steam & smoke emissions (coffee mug + nasgor cart + motor brong exhaust)
+    // Steam & smoke emissions (coffee mugs + nasgor cart + motor brong exhaust)
     this.smokeAccum += dt;
     if (this.smokeAccum > 0.16) {
       this.smokeAccum = 0;
@@ -2193,6 +2497,13 @@ export class PosRonda3DEngine {
       if (this.disturbance?.kind === 'brong') {
         this.spawnSmoke(this.disturbance.x + 0.85, 0.48, this.disturbance.z + 0.2, 0x94a3b8, 0.9);
       }
+    }
+    // Gentle continuous rising coffee steam curls from Pos window sill & Bang Hansip's mug
+    this.steamAccum += dt;
+    if (this.steamAccum > 0.34) {
+      this.steamAccum = 0;
+      this.spawnSmoke(-1.9, 1.56, -0.28, 0xf8fafc, 0.28);
+      this.spawnSmoke(-3.14, 1.16, 0.34, 0xf8fafc, 0.26);
     }
 
     // Drifting clouds
@@ -2243,15 +2554,25 @@ export class PosRonda3DEngine {
       }
     }
 
-    // Co-host Bang Hansip idle animation (gentle coffee sip & head nod)
-    this.hansipRig.armR.rotation.x = Math.sin(this.elapsed * 1.4) * 0.14;
-    this.hansipRig.forearmR.rotation.x = -0.18 + Math.sin(this.elapsed * 1.4) * 0.18;
-    this.hansipRig.head.rotation.y = Math.sin(this.elapsed * 0.75) * 0.22;
-    this.hansipRig.head.rotation.x = Math.sin(this.elapsed * 1.4) * 0.08;
+    // Co-host Bang Hansip idle / speaking gesture animation
+    if (this.hansipSpeechTimer > 0) {
+      this.hansipSpeechTimer -= dt;
+      if (this.hansipSpeechTimer <= 0) this.hansipSpeech = '';
+      this.hansipRig.armR.rotation.x = -0.35 + Math.sin(this.elapsed * 7.5) * 0.26;
+      this.hansipRig.forearmR.rotation.x = -0.45 + Math.sin(this.elapsed * 8.5) * 0.22;
+      this.hansipRig.head.rotation.y = Math.sin(this.elapsed * 3.8) * 0.28 + 0.18;
+      this.hansipRig.head.rotation.x = Math.sin(this.elapsed * 6.0) * 0.1;
+    } else {
+      this.hansipRig.armR.rotation.x = Math.sin(this.elapsed * 1.4) * 0.14;
+      this.hansipRig.forearmR.rotation.x = -0.18 + Math.sin(this.elapsed * 1.4) * 0.18;
+      this.hansipRig.head.rotation.y = Math.sin(this.elapsed * 0.75) * 0.22;
+      this.hansipRig.head.rotation.x = Math.sin(this.elapsed * 1.4) * 0.08;
+    }
 
-    // Anjing Kampung guard dog barking on maling / pocong / razia / soundboard
+    // Anjing Kampung guard dog barking on maling / pocong / razia / boss / soundboard
     const threatActive =
       isRaid ||
+      this.bossActive ||
       this.disturbance?.kind === 'maling' ||
       this.disturbance?.kind === 'pocong' ||
       this.dogBarkTimer > 0;
@@ -2556,14 +2877,35 @@ export class PosRonda3DEngine {
       }
 
       const wSwing = r.phase === 'waiting' ? 0 : Math.sin(r.walkDist * 4.2) * 0.48;
-      r.rig.legL.rotation.x = wSwing;
-      r.rig.legR.rotation.x = -wSwing;
-      r.rig.shinL.rotation.x = r.phase === 'waiting' ? 0 : Math.max(0, -wSwing) * 0.68;
-      r.rig.shinR.rotation.x = r.phase === 'waiting' ? 0 : Math.max(0, wSwing) * 0.68;
-      r.rig.armL.rotation.x = -wSwing * 0.65;
-      r.rig.armR.rotation.x = wSwing * 0.65;
+      const isPushup = (r.pushupTimer ?? 0) > 0;
+      if (isPushup) {
+        r.pushupTimer = Math.max(0, (r.pushupTimer ?? 0) - dt);
+        const bob = Math.abs(Math.sin(this.elapsed * 11));
+        r.rig.body.position.y = 0.55 - bob * 0.24;
+        r.rig.armL.rotation.x = -1.6 + bob * 0.45;
+        r.rig.armR.rotation.x = -1.6 + bob * 0.45;
+        r.rig.legL.rotation.x = 0.35;
+        r.rig.legR.rotation.x = 0.35;
+        r.rig.shinL.rotation.x = -0.35;
+        r.rig.shinR.rotation.x = -0.35;
+      } else {
+        r.rig.body.position.y = 0.55;
+        r.rig.legL.rotation.x = wSwing;
+        r.rig.legR.rotation.x = -wSwing;
+        r.rig.shinL.rotation.x = r.phase === 'waiting' ? 0 : Math.max(0, -wSwing) * 0.68;
+        r.rig.shinR.rotation.x = r.phase === 'waiting' ? 0 : Math.max(0, wSwing) * 0.68;
+        r.rig.armL.rotation.x = -wSwing * 0.65;
+        r.rig.armR.rotation.x = wSwing * 0.65;
+      }
+      const isSultan = r.rank === 'sultan' || this.vipUsernames.has(r.username.toLowerCase());
       r.rig.umbrella.visible = isRaining;
-      r.rig.vipCrown.visible = this.vipUsernames.has(r.username.toLowerCase());
+      r.rig.vipCrown.visible = isSultan;
+      r.rig.rankAura.visible = isSultan;
+      r.rig.rankPeci.visible = r.rank === 'rt' && !isSultan;
+      r.rig.rankSling.visible = r.rank === 'kos' && !isSultan;
+      if (isSultan) {
+        r.rig.rankAura.rotation.z += dt * 1.4;
+      }
       r.rig.group.position.set(
         r.x,
         0.04 + (r.phase === 'waiting' ? 0 : Math.abs(Math.sin(r.walkDist * 4.2)) * 0.08),
@@ -2666,6 +3008,79 @@ export class PosRonda3DEngine {
       f.mesh.scale.setScalar(s);
     }
 
+    // Gently swaying tropical trees in night breeze
+    const windAmp = isRaining ? 0.048 : 0.022;
+    for (let i = 0; i < this.trees.length; i++) {
+      const tr = this.trees[i];
+      tr.rotation.z = Math.sin(this.elapsed * (isRaining ? 1.8 : 0.85) + i * 1.45) * windAmp;
+      tr.rotation.x = Math.cos(this.elapsed * 0.62 + i * 1.1) * (windAmp * 0.45);
+    }
+
+    // Fluttering moths / laron around porch bulb & streetlamp
+    for (const m of this.moths) {
+      m.mesh.visible = !this.blackoutActive;
+      if (!m.mesh.visible) continue;
+      const ang = this.elapsed * m.speed + m.phase;
+      m.mesh.position.set(
+        m.centerX + Math.cos(ang) * m.radius,
+        m.centerY + Math.sin(ang * 1.7 + m.phase) * 0.14,
+        m.centerZ + Math.sin(ang) * m.radius * 0.85
+      );
+      m.mesh.rotation.y = -ang + Math.PI / 2;
+      const flap = Math.sin(this.elapsed * 34 + m.phase) * 0.85;
+      m.wingL.rotation.y = flap;
+      m.wingR.rotation.y = -flap;
+    }
+
+    // Animate active 3D Boss Battle character
+    if (this.bossRig) {
+      const b = this.bossRig;
+      if (this.bossHitFlash > 0) {
+        this.bossHitFlash = Math.max(0, this.bossHitFlash - dt * 5.0);
+        for (const hm of b.hitMats) {
+          hm.emissive.setHex(0xffffff);
+          hm.emissiveIntensity = this.bossHitFlash * 0.85;
+        }
+        b.body.rotation.x = -this.bossHitFlash * 0.25;
+      } else {
+        for (const hm of b.hitMats) {
+          hm.emissiveIntensity = 0;
+        }
+        b.body.rotation.x = 0;
+      }
+
+      if (this.bossDefeatTimer > 0) {
+        this.bossDefeatTimer -= dt;
+        const p = Math.max(0, this.bossDefeatTimer / 1.6);
+        b.group.scale.setScalar(0.2 + p * 0.8);
+        b.group.rotation.y += dt * 7.5;
+        b.group.position.y = 0.04 - (1 - p) * 0.5;
+        if (this.bossDefeatTimer <= 0) {
+          b.group.visible = false;
+        }
+      } else {
+        b.group.visible = true;
+        b.group.scale.setScalar(1.0);
+        const bob =
+          b.kind === 'penunggu_pohon'
+            ? 0.14 + Math.sin(this.elapsed * 2.4) * 0.12
+            : 0.04 + Math.abs(Math.sin(this.elapsed * 4.2)) * 0.08;
+        b.group.position.y = bob;
+        b.head.rotation.y = Math.sin(this.elapsed * 1.9) * 0.22;
+        b.armL.rotation.x = Math.sin(this.elapsed * 3.1) * 0.35 - 0.18;
+        b.armR.rotation.x = -Math.sin(this.elapsed * 3.1) * 0.42 - 0.22;
+        for (let i = 0; i < b.auraMeshes.length; i++) {
+          const am = b.auraMeshes[i];
+          if (i < b.auraMeshes.length - 1) {
+            am.rotation.y += dt * 2.0;
+          } else {
+            const rs = 0.96 + Math.sin(this.elapsed * 4.5) * 0.08;
+            am.scale.setScalar(rs);
+          }
+        }
+      }
+    }
+
     // Update Smoke & Steam Puff Pool
     for (const s of this.smokePool) {
       if (!s.active) continue;
@@ -2751,6 +3166,15 @@ export class PosRonda3DEngine {
       });
     }
 
+    // Floating Malam Jumat Kliwon spirit wisps
+    if (this.kliwonGroup.visible) {
+      for (let i = 0; i < this.kliwonWisps.length; i++) {
+        const w = this.kliwonWisps[i];
+        w.position.y += Math.sin(this.elapsed * 1.8 + i * 1.4) * dt * 0.35;
+        w.position.x += Math.cos(this.elapsed * 1.1 + i * 2.1) * dt * 0.22;
+      }
+    }
+
     // Periodic dawn rooster & morning birds between 04:30 and 05:05
     if (isDawnRoosterWindow(this.nightMinutes)) {
       this.dawnRoosterTimer -= dt;
@@ -2771,6 +3195,9 @@ export class PosRonda3DEngine {
     let goalTargetY = this.baseCamTarget.y;
     let goalZoom = 0;
     let goalCamYOffset = 0;
+    if (this.highlightTimer > 0) {
+      this.highlightTimer = Math.max(0, this.highlightTimer - dt);
+    }
     if (this.cameraPreset === 'guard') {
       goalTargetX = -1.15;
       goalTargetY = 1.65;
@@ -2787,7 +3214,11 @@ export class PosRonda3DEngine {
       goalZoom = 2.6;
       goalCamYOffset = 3.1;
     } else if (this.directorMode && !this.isDragging) {
-      if (isRaid) {
+      if (this.highlightTimer > 0) {
+        goalTargetX = this.highlightTarget.x;
+        goalTargetY = this.highlightTarget.y;
+        goalZoom = this.highlightTarget.zoom;
+      } else if (isRaid) {
         goalTargetX = 0.0;
         goalTargetY = 2.65;
         goalZoom = -0.9;
@@ -2894,9 +3325,37 @@ export class PosRonda3DEngine {
       }
     }
 
+    // Bang Hansip projected speech bubble (for Duet banter)
+    if (this.hansipBubbleEl) {
+      this.projectToScreen(-3.32, 2.18, 0.08, pt);
+      if (this.hansipSpeech && pt.ok) {
+        const displayHansip =
+          this.hansipSpeech.length > 72
+            ? `${this.hansipSpeech.slice(0, 69).trimEnd()}…`
+            : this.hansipSpeech;
+        const bx = Math.max(96, Math.min(containerW - 96, pt.sx));
+        const estW = Math.min(172, this.estimateBubbleWidth(displayHansip));
+        const estH = displayHansip.length > 28 ? 38 : 26;
+        stackItems.push({
+          id: 'hansip',
+          x: bx,
+          y: pt.sy,
+          width: estW,
+          height: estH,
+          priority: 3,
+        });
+        this.hansipBubbleEl.classList.remove('hidden');
+        this.hansipBubbleEl.textContent = displayHansip;
+        this.hansipBubbleEl.dataset.bx = String(bx);
+      } else {
+        this.hansipBubbleEl.classList.add('hidden');
+      }
+    }
+
     // Anjing Kampung bark bubble
     const dogThreat =
       Date.now() < this.raidEndsAt ||
+      this.bossActive ||
       this.disturbance?.kind === 'maling' ||
       this.disturbance?.kind === 'pocong' ||
       this.dogBarkTimer > 0;
@@ -2988,6 +3447,10 @@ export class PosRonda3DEngine {
     if (this.guardBubbleEl && resolvedY.has('guard')) {
       const bx = Number(this.guardBubbleEl.dataset.bx || 0);
       this.guardBubbleEl.style.transform = `translate3d(${bx.toFixed(1)}px, ${resolvedY.get('guard')!.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
+    if (this.hansipBubbleEl && resolvedY.has('hansip')) {
+      const bx = Number(this.hansipBubbleEl.dataset.bx || 0);
+      this.hansipBubbleEl.style.transform = `translate3d(${bx.toFixed(1)}px, ${resolvedY.get('hansip')!.toFixed(1)}px, 0) translate(-50%, -100%)`;
     }
     if (this.dogBubbleEl && resolvedY.has('dog')) {
       const bx = Number(this.dogBubbleEl.dataset.bx || 0);

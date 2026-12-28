@@ -1,30 +1,40 @@
 import {
   buildBatchedLikeTtsItem,
   buildBlackoutTtsItem,
+  buildBossAnnouncementTtsItem,
   buildComboTtsItem,
   buildCommandTtsItem,
   buildDawnReportTtsItem,
+  buildDuetLineTtsItem,
   buildGuardReplyTtsItem,
   buildManualTtsItem,
   buildMilestoneTtsItem,
   buildPatrolTtsItem,
   buildPollResultTtsItem,
   buildQuizResultTtsItem,
+  buildSocialWelcomeTtsItem,
   buildTapWarResultTtsItem,
   buildTestTtsItem,
+  buildTrialAnnouncementTtsItem,
   buildTtsItemForEvent,
+  buildVendorPassTtsItem,
   enqueueTtsItem,
   type TtsEngineMode,
   type TtsQueueItem,
   type TtsVoice,
 } from './ttsScripts';
+import { soundEngine } from './sound';
 import type {
+  BossBattleState,
   ChatCommandKind,
   DawnReport,
+  DuetExchange,
   LivePoll,
   LiveQuizState,
   TapWarState,
   TikTokGameEvent,
+  TrialState,
+  VendorCartKind,
 } from './types';
 
 export interface TtsStatusSnapshot {
@@ -66,6 +76,7 @@ class RondaTtsEngine {
   private enabled = true;
   private muted = false;
   private profanityFilter = true;
+  private smartSave = true;
   private mode: TtsEngineMode = readStoredMode();
   private queue: TtsQueueItem[] = [];
   private processing = false;
@@ -202,6 +213,26 @@ class RondaTtsEngine {
 
   setProfanityFilter(enabled: boolean): void {
     this.profanityFilter = enabled;
+  }
+
+  setSmartSave(enabled: boolean): void {
+    this.smartSave = enabled;
+  }
+
+  private playReactionCueForItem(item: TtsQueueItem): void {
+    if (this.muted || !this.enabled) return;
+    const lbl = item.speakerLabel.toLowerCase();
+    if (lbl.includes('bakso')) soundEngine.playTingTing();
+    else if (lbl.includes('nasgor')) soundEngine.playTekTek();
+    else if (lbl.includes('sidang') || lbl.includes('palu')) soundEngine.playKentonganHit(0.92);
+    else if (lbl.includes('boss') || lbl.includes('razia')) soundEngine.playWhistle();
+    else if (lbl.includes('menang') || lbl.includes('combo') || lbl.includes('milestone')) {
+      soundEngine.playApplause();
+    } else if (lbl.includes('hansip')) {
+      soundEngine.playLaugh();
+    } else {
+      soundEngine.playClearThroat();
+    }
   }
 
   private cancelCurrentPlayback(): void {
@@ -355,11 +386,51 @@ class RondaTtsEngine {
     this.enqueue(buildComboTtsItem(count, triggerUser));
   }
 
-  speakGuardReply(replyText: string, guardName = 'Pak Satpam', targetNickname = 'warga'): void {
+  speakGuardReply(
+    replyText: string,
+    guardName = 'Pak Satpam',
+    targetNickname = 'warga',
+    isVip = false
+  ): void {
     if (!this.enabled || this.muted || typeof window === 'undefined') return;
-    const item = buildGuardReplyTtsItem(replyText, guardName, targetNickname);
+    const item = buildGuardReplyTtsItem(replyText, guardName, targetNickname, isVip);
     if (!item) return;
     this.enqueue(item);
+  }
+
+  speakDuetExchange(exchange: DuetExchange, guardName = 'Pak Satpam'): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    for (const line of exchange.lines) {
+      const item = buildDuetLineTtsItem(line, guardName, exchange.id);
+      if (item) this.enqueue(item);
+    }
+  }
+
+  speakSocialWelcome(
+    type: 'follow' | 'share' | 'join',
+    nickname: string,
+    guardName = 'Pak Satpam',
+    visitCount = 1
+  ): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    const item = buildSocialWelcomeTtsItem(type, nickname, guardName, visitCount);
+    if (!item) return;
+    this.enqueue(item);
+  }
+
+  speakBossAnnouncement(boss: BossBattleState, phase: 'start' | 'win' | 'lose'): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildBossAnnouncementTtsItem(boss, phase));
+  }
+
+  speakTrialAnnouncement(trial: TrialState, phase: 'start' | 'verdict'): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildTrialAnnouncementTtsItem(trial, phase));
+  }
+
+  speakVendorPass(kind: VendorCartKind): void {
+    if (!this.enabled || this.muted || typeof window === 'undefined') return;
+    this.enqueue(buildVendorPassTtsItem(kind));
   }
 
   handleEvent(event: TikTokGameEvent, options: { wasSleeping?: boolean } = {}): void {
@@ -574,6 +645,8 @@ class RondaTtsEngine {
             text: item.text,
             voice: item.voice,
             style: item.style,
+            priority: item.priority,
+            smartSave: this.smartSave,
           }),
           signal: controller.signal,
         });
@@ -597,11 +670,13 @@ class RondaTtsEngine {
             payload.code === 'QUOTA_EXCEEDED' ||
             payload.code === 'NO_KEY' ||
             payload.code === 'INVALID_KEY';
-          this.geminiCooldownUntil = Date.now() + (isQuotaOrKey ? 5 * 60_000 : 30_000);
+          this.geminiCooldownUntil = Date.now() + (payload.code === 'SMART_SAVE' ? 0 : isQuotaOrKey ? 5 * 60_000 : 30_000);
           this.fallbackNotice =
-            payload.code === 'QUOTA_EXCEEDED' || res.status === 429
-              ? 'Kuota Gemini AI penuh — otomatis pakai suara Browser'
-              : 'Gemini TTS tidak tersedia — otomatis pakai suara Browser';
+            payload.code === 'SMART_SAVE'
+              ? 'Mode Hemat Kuota — memakai suara Browser / efek reaksi'
+              : payload.code === 'QUOTA_EXCEEDED' || res.status === 429
+                ? 'Kuota Gemini AI penuh — otomatis pakai suara Browser'
+                : 'Gemini TTS tidak tersedia — otomatis pakai suara Browser';
           await this.speakViaBrowser(item, gen);
           return;
         }
@@ -730,6 +805,10 @@ class RondaTtsEngine {
         }
       }, 3500);
 
+      const quotaHint = /kuota/i.test(this.fallbackNotice)
+        ? 'Kuota Gemini TTS gratis (10x/hari) sedang habis & '
+        : '';
+
       // Detect environments (e.g. headless Linux) where speechSynthesis has no voice engine
       const startWatchdog = window.setTimeout(
         () => {
@@ -738,8 +817,9 @@ class RondaTtsEngine {
               this.status = 'error';
               this.errorMessage =
                 voices.length === 0
-                  ? 'Perangkat/browser tidak memiliki suara Web Speech aktif, dan kuota Gemini TTS sedang habis.'
-                  : 'Suara browser terblokir. Klik layar lalu coba tekan Tes Suara lagi.';
+                  ? `${quotaHint}browser tanpa suara Web Speech (pakai efek reaksi lokal).`
+                  : `${quotaHint}suara browser terblokir. Klik layar lalu tekan Tes Suara.`;
+              this.playReactionCueForItem(item);
               this.emit();
             }
             try {
@@ -778,7 +858,8 @@ class RondaTtsEngine {
         const errCode = (ev as SpeechSynthesisErrorEvent).error;
         if (errCode !== 'interrupted' && errCode !== 'canceled' && gen === this.speechGeneration) {
           this.status = 'error';
-          this.errorMessage = 'Web Speech browser gagal membacakan teks.';
+          this.errorMessage = `${quotaHint}suara Web Speech gagal (${errCode || 'tidak tersedia'}) — memutar efek reaksi.`;
+          this.playReactionCueForItem(item);
           this.emit();
         }
         done();

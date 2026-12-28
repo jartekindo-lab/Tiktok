@@ -7,6 +7,7 @@ import {
   Coffee,
   EyeOff,
   Flame,
+  Gavel,
   Heart,
   HelpCircle,
   MessageSquare,
@@ -15,14 +16,19 @@ import {
   Moon,
   Plug,
   RotateCcw,
+  Share2,
   Shirt,
   SkipForward,
+  Skull,
   Sparkles,
   Square,
   Sunrise,
   Swords,
   Trophy,
   Unplug,
+  UserPlus,
+  Users,
+  UtensilsCrossed,
   Volume2,
   VolumeX,
   Zap,
@@ -32,6 +38,7 @@ import { useEffect, useState } from 'react';
 import type { TtsStatusSnapshot } from '../game/tts';
 import type { TtsEngineMode, TtsVoice } from '../game/ttsScripts';
 import type {
+  BossBattleState,
   CameraPreset,
   ClientSimulatePayload,
   DisturbanceType,
@@ -44,6 +51,7 @@ import type {
   SmallGiftEffect,
   SoundboardEffect,
   TapWarState,
+  TrialState,
   VillageTheme,
   WeatherMode,
 } from '../game/types';
@@ -62,6 +70,8 @@ interface TestingPanelProps {
   activePoll: LivePoll | null;
   activeTapWar: TapWarState | null;
   activeQuiz: LiveQuizState | null;
+  activeBoss: BossBattleState | null;
+  activeTrial: TrialState | null;
   presets: LivePresets;
   onUpdatePresets: (partial: Partial<LivePresets>) => void;
   onSoundboard: (effect: SoundboardEffect) => void;
@@ -101,6 +111,8 @@ export function TestingPanel({
   activePoll,
   activeTapWar,
   activeQuiz,
+  activeBoss,
+  activeTrial,
   presets,
   onUpdatePresets,
   onSoundboard,
@@ -526,27 +538,42 @@ export function TestingPanel({
             <MessageSquareQuote className="h-3.5 w-3.5 text-amber-300" />
             <span>Suara Narator (TTS)</span>
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={() =>
+                onUpdatePresets({ ttsSmartSave: !(presets.ttsSmartSave !== false) })
+              }
+              aria-pressed={presets.ttsSmartSave !== false}
+              className={`cursor-pointer rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                presets.ttsSmartSave !== false
+                  ? 'border-sky-400/45 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
+                  : 'border-white/15 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+              }`}
+              title="Lewati panggilan Gemini API baru untuk event prioritas rendah agar kuota awet"
+            >
+              {presets.ttsSmartSave !== false ? 'Hemat: ON' : 'Hemat: OFF'}
+            </button>
             <button
               type="button"
               onClick={() =>
                 onUpdatePresets({ guardAutoReply: !(presets.guardAutoReply !== false) })
               }
               aria-pressed={presets.guardAutoReply !== false}
-              className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+              className={`cursor-pointer rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                 presets.guardAutoReply !== false
                   ? 'border-amber-400/45 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
                   : 'border-white/15 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
               }`}
               title="Pak Satpam membalas komentar yang masuk dengan suara otomatis"
             >
-              {presets.guardAutoReply !== false ? 'Balas Chat: ON' : 'Balas Chat: OFF'}
+              {presets.guardAutoReply !== false ? 'Balas: ON' : 'Balas: OFF'}
             </button>
             <button
               type="button"
               onClick={onToggleTts}
               aria-pressed={ttsState.enabled}
-              className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+              className={`cursor-pointer rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                 ttsState.enabled
                   ? 'border-emerald-400/40 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70'
                   : 'border-white/15 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
@@ -804,6 +831,10 @@ export function TestingPanel({
                   ['guntur', 'Guntur'],
                   ['bedug', 'Bedug'],
                   ['kokok', 'Kokok'],
+                  ['dehem', 'Dehem'],
+                  ['tingting', 'TingTing'],
+                  ['tektek', 'TekTek'],
+                  ['tepuk', 'Tepuk'],
                 ] as const
               ).map(([effect, label]) => (
                 <button
@@ -874,6 +905,195 @@ export function TestingPanel({
               >
                 <Flame className="h-3 w-3" />
                 <span>Kbg Api</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'vendor_pass', vendorKind: 'bakso' })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-900/50 py-1.5 text-[10.5px] font-semibold text-emerald-100 hover:bg-emerald-800/65"
+              >
+                <UtensilsCrossed className="h-3 w-3" />
+                <span>Gerobak Bakso</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'vendor_pass', vendorKind: 'nasgor' })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-amber-400/35 bg-amber-900/50 py-1.5 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-800/65"
+              >
+                <UtensilsCrossed className="h-3 w-3" />
+                <span>Gerobak Nasgor</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Duet Obrolan & Event Sosmed */}
+          <div className="rounded-xl border border-emerald-300/25 bg-emerald-950/20 p-2.5">
+            <div className="mb-2 flex items-center justify-between text-[11px] font-bold tracking-wider text-emerald-200 uppercase">
+              <span className="flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5" />
+                Duet & Sosmed
+              </span>
+              <button
+                type="button"
+                onClick={() => onUpdatePresets({ autoDuet: !(presets.autoDuet !== false) })}
+                aria-pressed={presets.autoDuet !== false}
+                className={`cursor-pointer rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold normal-case transition-colors ${
+                  presets.autoDuet !== false
+                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                    : 'border-white/15 bg-slate-800 text-slate-300'
+                }`}
+              >
+                {presets.autoDuet !== false ? 'Auto Duet: ON' : 'Auto Duet: OFF'}
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'duet_now' })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-sky-400/35 bg-sky-900/45 py-1.5 text-[10px] font-semibold text-sky-100 hover:bg-sky-800/65"
+              >
+                <Users className="h-3 w-3" />
+                <span>Duet</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'join', username: customUser || undefined })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-900/45 py-1.5 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-800/65"
+              >
+                <span>Join</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'follow', username: customUser || undefined })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-amber-400/35 bg-amber-900/45 py-1.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-800/65"
+              >
+                <UserPlus className="h-3 w-3" />
+                <span>Follow</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'share', username: customUser || undefined })}
+                className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-pink-400/35 bg-pink-900/45 py-1.5 text-[10px] font-semibold text-pink-100 hover:bg-pink-800/65"
+              >
+                <Share2 className="h-3 w-3" />
+                <span>Share</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Boss Battle Malam */}
+          <div className="rounded-xl border border-rose-400/30 bg-rose-950/20 p-2.5">
+            <div className="mb-2 flex items-center justify-between text-[11px] font-bold tracking-wider text-rose-200 uppercase">
+              <span className="flex items-center gap-1.5">
+                <Skull className="h-3.5 w-3.5" />
+                Boss Battle Malam
+              </span>
+              {activeBoss && !activeBoss.resolved && (
+                <span className="font-mono-num text-[10px] text-amber-300">
+                  {activeBoss.hp}/{activeBoss.maxHp}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'boss_start', bossKind: 'maling_jumbo' })}
+                className="cursor-pointer rounded-lg border border-rose-400/45 bg-rose-900/50 py-1.5 text-[10.5px] font-semibold text-rose-100 hover:bg-rose-800/70"
+              >
+                Maling Jumbo
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => trigger({ action: 'boss_start', bossKind: 'penunggu_pohon' })}
+                className="cursor-pointer rounded-lg border border-emerald-400/45 bg-emerald-900/50 py-1.5 text-[10.5px] font-semibold text-emerald-100 hover:bg-emerald-800/70"
+              >
+                Penunggu Pohon
+              </button>
+            </div>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={busy || !activeBoss || Boolean(activeBoss.resolved)}
+                onClick={() => trigger({ action: 'boss_hit', bossDamage: 25, username: customUser || undefined })}
+                className="cursor-pointer rounded-lg border border-amber-400/40 bg-amber-600/25 py-1.5 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-500/35 disabled:opacity-40"
+              >
+                +Serang (25 dmg)
+              </button>
+              <button
+                type="button"
+                disabled={busy || !activeBoss}
+                onClick={() => trigger({ action: 'boss_end' })}
+                className="cursor-pointer rounded-lg border border-white/15 bg-slate-800/80 py-1.5 text-[10.5px] font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              >
+                Akhiri Boss
+              </button>
+            </div>
+          </div>
+
+          {/* Sidang Warga Bandel */}
+          <div className="rounded-xl border border-amber-400/30 bg-amber-950/20 p-2.5">
+            <div className="mb-2 flex items-center justify-between text-[11px] font-bold tracking-wider text-amber-200 uppercase">
+              <span className="flex items-center gap-1.5">
+                <Gavel className="h-3.5 w-3.5" />
+                Sidang Warga Bandel
+              </span>
+              {activeTrial && !activeTrial.resolved && (
+                <span className="font-mono-num text-[10px] text-emerald-300">LIVE</span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  trigger({ action: 'trial_start', username: customUser || undefined })
+                }
+                className="cursor-pointer rounded-lg border border-amber-400/45 bg-amber-600/25 py-1.5 text-[10.5px] font-semibold text-amber-100 hover:bg-amber-500/35"
+              >
+                Mulai Sidang
+              </button>
+              <button
+                type="button"
+                disabled={busy || !activeTrial}
+                onClick={() => trigger({ action: 'trial_end' })}
+                className="cursor-pointer rounded-lg border border-white/15 bg-slate-800/80 py-1.5 text-[10.5px] font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              >
+                Ketok Palu
+              </button>
+            </div>
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={busy || !activeTrial || Boolean(activeTrial.resolved)}
+                onClick={() => trigger({ action: 'trial_vote', trialVerdict: 'pushup' })}
+                className="cursor-pointer rounded-lg bg-rose-900/60 py-1 text-[10px] font-semibold text-rose-100 hover:bg-rose-800/75 disabled:opacity-40"
+              >
+                +1 Push-Up
+              </button>
+              <button
+                type="button"
+                disabled={busy || !activeTrial || Boolean(activeTrial.resolved)}
+                onClick={() => trigger({ action: 'trial_vote', trialVerdict: 'kopi' })}
+                className="cursor-pointer rounded-lg bg-amber-900/60 py-1 text-[10px] font-semibold text-amber-100 hover:bg-amber-800/75 disabled:opacity-40"
+              >
+                +1 Kopi
+              </button>
+              <button
+                type="button"
+                disabled={busy || !activeTrial || Boolean(activeTrial.resolved)}
+                onClick={() => trigger({ action: 'trial_vote', trialVerdict: 'bebas' })}
+                className="cursor-pointer rounded-lg bg-emerald-900/60 py-1 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-800/75 disabled:opacity-40"
+              >
+                +1 Bebas
               </button>
             </div>
           </div>

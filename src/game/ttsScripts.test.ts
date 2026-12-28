@@ -3,19 +3,25 @@ import assert from 'node:assert/strict';
 import {
   buildBatchedLikeTtsItem,
   buildBlackoutTtsItem,
+  buildBossAnnouncementTtsItem,
   buildComboTtsItem,
   buildCommandTtsItem,
   buildDawnReportTtsItem,
+  buildDuetLineTtsItem,
   buildGuardReplyTtsItem,
   buildManualTtsItem,
   buildMilestoneTtsItem,
   buildPatrolTtsItem,
   buildPollResultTtsItem,
   buildQuizResultTtsItem,
+  buildSocialWelcomeTtsItem,
   buildTapWarResultTtsItem,
   buildTestTtsItem,
+  buildTrialAnnouncementTtsItem,
   buildTtsItemForEvent,
+  buildVendorPassTtsItem,
   enqueueTtsItem,
+  normalizeTtsCachePhrase,
   sanitizeForSpeech,
 } from './ttsScripts';
 
@@ -321,7 +327,7 @@ test('chat command and gift combo TTS items produce expressive Indonesian copy',
   assert.match(combo.speakerLabel, /x4/);
 });
 
-test('buildGuardReplyTtsItem creates Pak Satpam voice reply item', () => {
+test('buildGuardReplyTtsItem creates Pak Satpam voice reply item and boosts VIP priority', () => {
   const item = buildGuardReplyTtsItem('Waalaikumsalam Budi! Aman terkendali!', 'Pak Darto', 'Budi');
   assert.ok(item);
   assert.equal(item.voice, 'Charon');
@@ -329,6 +335,107 @@ test('buildGuardReplyTtsItem creates Pak Satpam voice reply item', () => {
   assert.equal(item.speakerLabel, 'Pak Darto → Budi');
   assert.match(item.text, /Waalaikumsalam Budi/);
   assert.equal(buildGuardReplyTtsItem('   '), null);
+
+  const vipItem = buildGuardReplyTtsItem('Siap Sultan!', 'Pak Darto', 'Pak RT', true);
+  assert.ok(vipItem);
+  assert.equal(vipItem.priority, 'high');
+  assert.match(vipItem.speakerLabel, /^VIP /);
+});
+
+test('duet, social welcome, and boss announcement TTS builders assign distinct voices and priorities', () => {
+  const sLine = buildDuetLineTtsItem({ speaker: 'satpam', text: 'Kopi mana bang?' }, 'Pak Darto', 'd1');
+  const hLine = buildDuetLineTtsItem({ speaker: 'hansip', text: 'Sudah saya sruput pak!' }, 'Pak Darto', 'd1');
+  assert.equal(sLine?.voice, 'Charon');
+  assert.equal(hLine?.voice, 'Puck');
+  assert.equal(hLine?.speakerLabel, 'Bang Hansip');
+
+  const follow = buildSocialWelcomeTtsItem('follow', 'Nina', 'Pak Darto', 1);
+  assert.equal(follow?.priority, 'normal');
+  assert.match(follow?.text || '', /Nina/);
+
+  const join = buildSocialWelcomeTtsItem('join', 'Dika', 'Pak Darto', 3);
+  assert.equal(join?.priority, 'low');
+
+  const bossStart = buildBossAnnouncementTtsItem(
+    {
+      id: 'b1',
+      kind: 'maling_jumbo',
+      name: 'Maling Jumbo',
+      subtitle: 'Karung',
+      hp: 100,
+      maxHp: 100,
+      endsAt: 0,
+      topAttacker: '',
+      topDamage: 0,
+      lastHitAt: 0,
+    },
+    'start'
+  );
+  assert.equal(bossStart.priority, 'high');
+  assert.match(bossStart.text, /Maling Jumbo/);
+
+  const bossWin = buildBossAnnouncementTtsItem(
+    {
+      id: 'b1',
+      kind: 'maling_jumbo',
+      name: 'Maling Jumbo',
+      subtitle: 'Karung',
+      hp: 0,
+      maxHp: 100,
+      endsAt: 0,
+      topAttacker: 'Budi',
+      topDamage: 60,
+      lastHitAt: 1,
+      resolved: true,
+      won: true,
+    },
+    'win'
+  );
+  assert.match(bossWin.text, /Budi/);
+  assert.match(bossWin.text, /seratus koin/i);
+});
+
+test('normalizeTtsCachePhrase, trial announcements, and vendor pass TTS scripts work cleanly', () => {
+  assert.equal(
+    normalizeTtsCachePhrase('Waalaikumsalam, Budi!!  Aman...'),
+    'waalaikumsalam budi aman'
+  );
+
+  const trialStart = buildTrialAnnouncementTtsItem(
+    {
+      id: 't1',
+      defendantName: 'Budi',
+      offense: 'Lupa salam',
+      votes: { pushup: 0, kopi: 0, bebas: 0 },
+      endsAt: 0,
+    },
+    'start'
+  );
+  assert.equal(trialStart.priority, 'high');
+  assert.match(trialStart.text, /Budi/);
+  assert.match(trialStart.text, /push up/i);
+
+  const trialVerdict = buildTrialAnnouncementTtsItem(
+    {
+      id: 't1',
+      defendantName: 'Budi',
+      offense: 'Lupa salam',
+      votes: { pushup: 0, kopi: 3, bebas: 1 },
+      endsAt: 0,
+      resolved: true,
+      verdict: 'kopi',
+    },
+    'verdict'
+  );
+  assert.match(trialVerdict.text, /kopi pahit/i);
+
+  const bakso = buildVendorPassTtsItem('bakso');
+  assert.equal(bakso.speakerLabel, 'Abang Bakso');
+  assert.match(bakso.text, /Bakso Malang/i);
+
+  const nasgor = buildVendorPassTtsItem('nasgor');
+  assert.equal(nasgor.speakerLabel, 'Bang Nasgor');
+  assert.match(nasgor.text, /Nasi goreng/i);
 });
 
 

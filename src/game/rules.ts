@@ -1,18 +1,25 @@
 import type {
+  BossBattleState,
+  BossKind,
   ChatCommandKind,
   DisturbanceType,
+  DuetExchange,
   GiftComboState,
   GiftTier,
   HallOfFameEntry,
+  KtpCardData,
   KtpInspection,
   LivePoll,
   LivePresets,
+  ResidentRankInfo,
   ScenarioPresetKind,
   SecurityStatus,
   SmallGiftEffect,
   SultanEntry,
   TapWarState,
   TikTokGameEvent,
+  TrialState,
+  TrialVerdict,
   WeatherMode,
 } from './types';
 
@@ -30,6 +37,8 @@ export const DEFAULT_LIVE_PRESETS: LivePresets = {
   guardUniform: 'satpam',
   cameraPreset: 'normal',
   guardAutoReply: true,
+  autoDuet: true,
+  ttsSmartSave: true,
 };
 
 export const PANTUN_BANK: readonly string[] = [
@@ -844,6 +853,42 @@ export function normalizeIncomingTikFinityPayload(
     };
   }
 
+  if (rawEvent === 'follow' || rawEvent === 'social') {
+    return {
+      id: eventId,
+      source,
+      timestamp: now,
+      type: 'follow',
+      username,
+      nickname,
+      avatarUrl,
+    };
+  }
+
+  if (rawEvent === 'share' || rawEvent === 'repost') {
+    return {
+      id: eventId,
+      source,
+      timestamp: now,
+      type: 'share',
+      username,
+      nickname,
+      avatarUrl,
+    };
+  }
+
+  if (rawEvent === 'member' || rawEvent === 'join' || rawEvent === 'enter') {
+    return {
+      id: eventId,
+      source,
+      timestamp: now,
+      type: 'join',
+      username,
+      nickname,
+      avatarUrl,
+    };
+  }
+
   return null;
 }
 
@@ -976,3 +1021,359 @@ export function buildGuardCommentReply(
     rng
   );
 }
+
+const KTP_ALAMAT_LIST = [
+  'Blok A No. 04, Gang Melati',
+  'Blok B No. 12, Dekat Warung',
+  'Blok C No. 07, Ujung Portal',
+  'Blok D No. 19, Seberang Pos',
+  'Blok E No. 02, Depan Pohon',
+  'Blok F No. 15, Belakang Mushola',
+];
+
+const KTP_PEKERJAAN_LIST = [
+  'Penunggu WiFi Gratis',
+  'Kolektor Kopi Sachet',
+  'Admin Grup RT 04',
+  'Kurir Gorengan Malam',
+  'Warga Begadang Profesional',
+  'Pengamat Pocong Lokal',
+  'Juragan Token Listrik',
+  'Pejuang Shift Malam',
+];
+
+function hashCode(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+export function resolveResidentRank(
+  visitCount = 1,
+  totalCoins = 0,
+  isVip = false
+): ResidentRankInfo {
+  if (isVip || totalCoins >= 120) {
+    return {
+      id: 'sultan',
+      label: 'Sultan Kompleks',
+      colorClass: 'bg-amber-400 text-slate-950',
+    };
+  }
+  if (totalCoins >= 30 || visitCount >= 6) {
+    return {
+      id: 'rt',
+      label: 'Pak RT',
+      colorClass: 'bg-emerald-500 text-slate-950',
+    };
+  }
+  if (visitCount >= 2 || totalCoins >= 5) {
+    return {
+      id: 'kos',
+      label: 'Anak Kos',
+      colorClass: 'bg-sky-500 text-white',
+    };
+  }
+  return {
+    id: 'baru',
+    label: 'Warga Baru',
+    colorClass: 'bg-slate-600 text-slate-100',
+  };
+}
+
+export function generateFunnyKtp(
+  username: string,
+  nickname: string,
+  visitCount: number,
+  ktp?: KtpInspection,
+  isVip = false,
+  id = `ktp-${Date.now()}`,
+  avatarUrl?: string,
+  totalCoins = 0
+): KtpCardData {
+  const safeUser = (username || 'warga').replace(/^@/, '').slice(0, 24);
+  const safeNick = (nickname || safeUser).slice(0, 24);
+  const h = hashCode(safeUser.toLowerCase());
+  const d1 = String(320401 + (h % 89)).padStart(6, '0');
+  const d2 = String(100180 + (h % 210815)).padStart(6, '0');
+  const d3 = String(1 + (h % 9998)).padStart(4, '0');
+  const nik = `${d1}${d2}${d3}`;
+  const alamat = KTP_ALAMAT_LIST[h % KTP_ALAMAT_LIST.length];
+  const rank = resolveResidentRank(visitCount, totalCoins, isVip);
+  const pekerjaan = isVip
+    ? 'Sultan Donatur RT 04'
+    : KTP_PEKERJAAN_LIST[(h >>> 3) % KTP_PEKERJAAN_LIST.length];
+  const resolvedKtp = ktp || {
+    kind: 'ok' as const,
+    label: 'KTP Lengkap',
+    guardReply: 'Aman!',
+    extraWaitSec: 0,
+    isWarning: false,
+  };
+  return {
+    id,
+    username: safeUser,
+    nickname: safeNick,
+    nik,
+    alamat,
+    pekerjaan,
+    statusLabel: resolvedKtp.label,
+    isWarning: resolvedKtp.isWarning,
+    visitCount: Math.max(1, Math.floor(visitCount || 1)),
+    isVip,
+    rank,
+    avatarUrl,
+  };
+}
+
+export function matchesBossAttackKeyword(comment: string): boolean {
+  return /\b(serang|tangkap|pukul|gebuk|hajar|tembak|usir|gas)\b/i.test(comment || '');
+}
+
+export function createBossBattle(
+  kind: BossKind,
+  now = Date.now(),
+  maxHp = 100,
+  durationMs = 45_000
+): BossBattleState {
+  const isMaling = kind === 'maling_jumbo';
+  return {
+    id: `boss-${kind}-${now}`,
+    kind,
+    name: isMaling ? 'Maling Jumbo' : 'Penunggu Pohon',
+    subtitle: isMaling ? 'Karung Ayam Raksasa RT 04' : 'Arwah Beringin Ujung Gang',
+    hp: Math.max(1, Math.round(maxHp)),
+    maxHp: Math.max(1, Math.round(maxHp)),
+    endsAt: now + Math.max(10_000, durationMs),
+    topAttacker: '',
+    topDamage: 0,
+    lastHitAt: 0,
+    resolved: false,
+    won: false,
+  };
+}
+
+export function applyBossDamage(
+  boss: BossBattleState,
+  damage: number,
+  attackerName: string,
+  now = Date.now(),
+  attackerTotalDamage?: number
+): BossBattleState {
+  if (boss.resolved) return boss;
+  const dmg = Math.max(0, Math.round(damage));
+  if (dmg <= 0) return boss;
+  const nextHp = Math.max(0, boss.hp - dmg);
+  const candidateTotal = attackerTotalDamage !== undefined ? attackerTotalDamage : dmg;
+  const isNewTop = attackerName && candidateTotal >= boss.topDamage;
+  const won = nextHp === 0;
+  return {
+    ...boss,
+    hp: nextHp,
+    topAttacker: isNewTop ? attackerName.slice(0, 24) : boss.topAttacker,
+    topDamage: isNewTop ? candidateTotal : boss.topDamage,
+    lastHitAt: now,
+    resolved: won ? true : boss.resolved,
+    won: won ? true : boss.won,
+  };
+}
+
+export interface DuetContext {
+  guardName?: string;
+  weatherMode?: WeatherMode;
+  securityStatus?: SecurityStatus;
+  nightMinutes?: number;
+  blackoutActive?: boolean;
+}
+
+const DUET_EXCHANGES: ReadonlyArray<{
+  topic: string;
+  make: (guard: string) => [
+    { speaker: 'satpam' | 'hansip'; text: string },
+    { speaker: 'satpam' | 'hansip'; text: string },
+  ];
+}> = [
+  {
+    topic: 'kopi_malam',
+    make: (g) => [
+      { speaker: 'satpam', text: `Bang Hansip, kopi saya kok cepet banget habis ya?` },
+      { speaker: 'hansip', text: `Waduh ${g}, tadi saya kira itu punya saya, habis enak banget!` },
+    ],
+  },
+  {
+    topic: 'suara_pohon',
+    make: (g) => [
+      { speaker: 'hansip', text: `Pak ${g}, barusan dengar suara kresek di pohon beringin nggak?` },
+      { speaker: 'satpam', text: `Ah tenang Bang, paling kucing RT sebelah lagi galau!` },
+    ],
+  },
+  {
+    topic: 'gorengan',
+    make: () => [
+      { speaker: 'satpam', text: `Malam ini paling pas ditemani bakwan anget sama cabai rawit nih.` },
+      { speaker: 'hansip', text: `Setuju Pak! Kalau ada warga lewat bawa gorengan, wajib lapor pos!` },
+    ],
+  },
+  {
+    topic: 'ngantuk',
+    make: (g) => [
+      { speaker: 'hansip', text: `Pak ${g}, mata saya udah mulai lima watt nih.` },
+      { speaker: 'satpam', text: `Jangan merem Bang! Nanti warga kirim kopi, melek bareng sampai subuh!` },
+    ],
+  },
+  {
+    topic: 'gaji_sultan',
+    make: () => [
+      { speaker: 'satpam', text: `Keren banget ya warga live malam ini, ramai terus di portal!` },
+      { speaker: 'hansip', text: `Iya Pak, semoga rezeki para sultan dan warga lancar terus ya!` },
+    ],
+  },
+  {
+    topic: 'knalpot',
+    make: () => [
+      { speaker: 'hansip', text: `Kalau ada motor knalpot brong lewat lagi, saya semprit dua kali Pak!` },
+      { speaker: 'satpam', text: `Boleh Bang, tapi jangan sambil minum kopi nanti keselek!` },
+    ],
+  },
+  {
+    topic: 'sarung',
+    make: (g) => [
+      { speaker: 'satpam', text: `Angin malam makin adem ya Bang, berasa di puncak nih.` },
+      { speaker: 'hansip', text: `Betul Pak ${g}, untung sarung saya rangkap dua biar nggak masuk angin.` },
+    ],
+  },
+];
+
+export function pickDuetExchange(
+  ctx: DuetContext = {},
+  rng: () => number = Math.random,
+  now = Date.now()
+): DuetExchange {
+  const guard = (ctx.guardName || 'Pak Satpam').replace(/^pak\s+/i, '').trim().slice(0, 14) || 'Satpam';
+  if (ctx.weatherMode === 'rain') {
+    const rainLines: [
+      { speaker: 'satpam' | 'hansip'; text: string },
+      { speaker: 'satpam' | 'hansip'; text: string },
+    ] = [
+      { speaker: 'satpam', text: 'Hujan makin deres nih Bang, awas genteng pos bocor di pojok!' },
+      { speaker: 'hansip', text: 'Aman Pak, ember udah saya taruh! Suasana jadi makin syahdu buat ngopi.' },
+    ];
+    return {
+      id: `duet-rain-${now}-${Math.floor(rng() * 999)}`,
+      topic: 'hujan',
+      lines: rainLines,
+    };
+  }
+  if (ctx.blackoutActive) {
+    return {
+      id: `duet-blackout-${now}-${Math.floor(rng() * 999)}`,
+      topic: 'padam',
+      lines: [
+        { speaker: 'hansip', text: 'Gelap banget Pak, senter saya malah tinggal kedip-kedip!' },
+        { speaker: 'satpam', text: 'Sabar Bang, warga lagi bantu tap layar buat nyalain genset!' },
+      ],
+    };
+  }
+  const idx = Math.floor(Math.max(0, Math.min(0.9999, rng())) * DUET_EXCHANGES.length);
+  const picked = DUET_EXCHANGES[idx];
+  return {
+    id: `duet-${picked.topic}-${now}-${Math.floor(rng() * 999)}`,
+    topic: picked.topic,
+    lines: picked.make(guard),
+  };
+}
+
+export function computeSocialWelcomeLine(
+  type: 'follow' | 'share' | 'join',
+  nickname: string,
+  guardName = 'Pak Satpam',
+  visitCount = 1,
+  rng: () => number = Math.random
+): string {
+  const name = (nickname || 'warga').replace(/[@_]+/g, ' ').trim().slice(0, 22) || 'warga';
+  const guard = (guardName || 'Pak Satpam').trim().slice(0, 20) || 'Pak Satpam';
+  if (type === 'follow') {
+    return pickReply(
+      [
+        `Wih makasih ${name} sudah follow! Resmi jadi warga tetap Griya Asri nih!`,
+        `Selamat bergabung di daftar warga tetap, ${name}! ${guard} siap jaga portal!`,
+      ],
+      rng
+    );
+  }
+  if (type === 'share') {
+    return pickReply(
+      [
+        `Mantap ${name} sudah bagikan live ronda! Makin ramai makin aman!`,
+        `Terima kasih ${name} sudah ajak tetangga lewat share! Kopi hangat buat kamu!`,
+      ],
+      rng
+    );
+  }
+  if (visitCount > 1) {
+    return pickReply(
+      [
+        `Eh ${name} balik lagi! Kunjungan ke-${visitCount} malam ini, monggo masuk!`,
+        `Halo lagi ${name}, pelanggan setia pos ronda! Sudah ke-${visitCount} kali mampir nih!`,
+      ],
+      rng
+    );
+  }
+  return pickReply(
+    [
+      `Selamat datang ${name} di pos ronda Griya Asri! Monggo duduk bareng!`,
+      `Halo ${name}, selamat malam! Jangan ragu komen biar KTP-nya dicek ${guard}!`,
+    ],
+    rng
+  );
+}
+
+const TRIAL_OFFENSES = [
+  'Lupa bawa KTP & alasan beli seblak',
+  'Lewat portal lupa ucap salam',
+  'Ngaku kurir COD jam dua pagi',
+  'Ngetawain Pak Satpam lagi ngantuk',
+  'Parkir sendal jepit di tengah gang',
+];
+
+export function createTrial(
+  defendantName: string,
+  offense?: string,
+  now = Date.now(),
+  durationMs = 24_000,
+  rng: () => number = Math.random
+): TrialState {
+  const safeName = (defendantName || 'Warga Bandel').replace(/^@/, '').trim().slice(0, 22) || 'Warga Bandel';
+  const pickedOffense =
+    (offense && offense.trim().slice(0, 64)) ||
+    TRIAL_OFFENSES[Math.floor(Math.max(0, Math.min(0.9999, rng())) * TRIAL_OFFENSES.length)];
+  return {
+    id: `trial-${now}`,
+    defendantName: safeName,
+    offense: pickedOffense,
+    votes: { pushup: 0, kopi: 0, bebas: 0 },
+    endsAt: now + Math.max(6000, durationMs),
+    resolved: false,
+  };
+}
+
+export function parseTrialVote(comment: string): TrialVerdict | null {
+  const norm = comment.trim().toLowerCase();
+  if (!norm) return null;
+  if (/^(#?1|!pushup|push\s*-?\s*up|squat)\b/.test(norm)) return 'pushup';
+  if (/^(#?2|!kopi|kopi\s*pahit|minum\s*kopi)\b/.test(norm)) return 'kopi';
+  if (/^(#?3|!bebas|bebas|bebasin|maafin|ampun)\b/.test(norm)) return 'bebas';
+  return null;
+}
+
+export function resolveTrialVerdict(trial: TrialState): TrialVerdict {
+  const { pushup, kopi, bebas } = trial.votes;
+  if (pushup >= kopi && pushup >= bebas && pushup > 0) return 'pushup';
+  if (kopi >= pushup && kopi >= bebas && kopi > 0) return 'kopi';
+  if (bebas > pushup && bebas > kopi) return 'bebas';
+  return 'pushup';
+}
+

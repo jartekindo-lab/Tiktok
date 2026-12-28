@@ -22,7 +22,9 @@ var DEFAULT_LIVE_PRESETS = {
   guardName: "Pak Satpam",
   guardUniform: "satpam",
   cameraPreset: "normal",
-  guardAutoReply: true
+  guardAutoReply: true,
+  autoDuet: true,
+  ttsSmartSave: true
 };
 var PANTUN_BANK = [
   "Beli gorengan di simpang tiga, jangan lupa bawa uang receh. Ronda malam harus siaga, biar kompleks aman dan kece!",
@@ -530,6 +532,39 @@ function normalizeIncomingTikFinityPayload(raw, source, now = Date.now(), rng = 
       avatarUrl
     };
   }
+  if (rawEvent === "follow" || rawEvent === "social") {
+    return {
+      id: eventId,
+      source,
+      timestamp: now,
+      type: "follow",
+      username,
+      nickname,
+      avatarUrl
+    };
+  }
+  if (rawEvent === "share" || rawEvent === "repost") {
+    return {
+      id: eventId,
+      source,
+      timestamp: now,
+      type: "share",
+      username,
+      nickname,
+      avatarUrl
+    };
+  }
+  if (rawEvent === "member" || rawEvent === "join" || rawEvent === "enter") {
+    return {
+      id: eventId,
+      source,
+      timestamp: now,
+      type: "join",
+      username,
+      nickname,
+      avatarUrl
+    };
+  }
   return null;
 }
 function pickReply(lines, rng) {
@@ -642,6 +677,247 @@ function buildGuardCommentReply(rawComment, nickname, ctx = {}, rng = Math.rando
     rng
   );
 }
+var KTP_ALAMAT_LIST = [
+  "Blok A No. 04, Gang Melati",
+  "Blok B No. 12, Dekat Warung",
+  "Blok C No. 07, Ujung Portal",
+  "Blok D No. 19, Seberang Pos",
+  "Blok E No. 02, Depan Pohon",
+  "Blok F No. 15, Belakang Mushola"
+];
+var KTP_PEKERJAAN_LIST = [
+  "Penunggu WiFi Gratis",
+  "Kolektor Kopi Sachet",
+  "Admin Grup RT 04",
+  "Kurir Gorengan Malam",
+  "Warga Begadang Profesional",
+  "Pengamat Pocong Lokal",
+  "Juragan Token Listrik",
+  "Pejuang Shift Malam"
+];
+function hashCode(input) {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+function resolveResidentRank(visitCount = 1, totalCoins = 0, isVip = false) {
+  if (isVip || totalCoins >= 120) {
+    return {
+      id: "sultan",
+      label: "Sultan Kompleks",
+      colorClass: "bg-amber-400 text-slate-950"
+    };
+  }
+  if (totalCoins >= 30 || visitCount >= 6) {
+    return {
+      id: "rt",
+      label: "Pak RT",
+      colorClass: "bg-emerald-500 text-slate-950"
+    };
+  }
+  if (visitCount >= 2 || totalCoins >= 5) {
+    return {
+      id: "kos",
+      label: "Anak Kos",
+      colorClass: "bg-sky-500 text-white"
+    };
+  }
+  return {
+    id: "baru",
+    label: "Warga Baru",
+    colorClass: "bg-slate-600 text-slate-100"
+  };
+}
+function generateFunnyKtp(username, nickname, visitCount, ktp, isVip = false, id = `ktp-${Date.now()}`, avatarUrl, totalCoins = 0) {
+  const safeUser = (username || "warga").replace(/^@/, "").slice(0, 24);
+  const safeNick = (nickname || safeUser).slice(0, 24);
+  const h = hashCode(safeUser.toLowerCase());
+  const d1 = String(320401 + h % 89).padStart(6, "0");
+  const d2 = String(100180 + h % 210815).padStart(6, "0");
+  const d3 = String(1 + h % 9998).padStart(4, "0");
+  const nik = `${d1}${d2}${d3}`;
+  const alamat = KTP_ALAMAT_LIST[h % KTP_ALAMAT_LIST.length];
+  const rank = resolveResidentRank(visitCount, totalCoins, isVip);
+  const pekerjaan = isVip ? "Sultan Donatur RT 04" : KTP_PEKERJAAN_LIST[(h >>> 3) % KTP_PEKERJAAN_LIST.length];
+  const resolvedKtp = ktp || {
+    kind: "ok",
+    label: "KTP Lengkap",
+    guardReply: "Aman!",
+    extraWaitSec: 0,
+    isWarning: false
+  };
+  return {
+    id,
+    username: safeUser,
+    nickname: safeNick,
+    nik,
+    alamat,
+    pekerjaan,
+    statusLabel: resolvedKtp.label,
+    isWarning: resolvedKtp.isWarning,
+    visitCount: Math.max(1, Math.floor(visitCount || 1)),
+    isVip,
+    rank,
+    avatarUrl
+  };
+}
+function matchesBossAttackKeyword(comment) {
+  return /\b(serang|tangkap|pukul|gebuk|hajar|tembak|usir|gas)\b/i.test(comment || "");
+}
+function createBossBattle(kind, now = Date.now(), maxHp = 100, durationMs = 45e3) {
+  const isMaling = kind === "maling_jumbo";
+  return {
+    id: `boss-${kind}-${now}`,
+    kind,
+    name: isMaling ? "Maling Jumbo" : "Penunggu Pohon",
+    subtitle: isMaling ? "Karung Ayam Raksasa RT 04" : "Arwah Beringin Ujung Gang",
+    hp: Math.max(1, Math.round(maxHp)),
+    maxHp: Math.max(1, Math.round(maxHp)),
+    endsAt: now + Math.max(1e4, durationMs),
+    topAttacker: "",
+    topDamage: 0,
+    lastHitAt: 0,
+    resolved: false,
+    won: false
+  };
+}
+function applyBossDamage(boss, damage, attackerName, now = Date.now(), attackerTotalDamage) {
+  if (boss.resolved) return boss;
+  const dmg = Math.max(0, Math.round(damage));
+  if (dmg <= 0) return boss;
+  const nextHp = Math.max(0, boss.hp - dmg);
+  const candidateTotal = attackerTotalDamage !== void 0 ? attackerTotalDamage : dmg;
+  const isNewTop = attackerName && candidateTotal >= boss.topDamage;
+  const won = nextHp === 0;
+  return {
+    ...boss,
+    hp: nextHp,
+    topAttacker: isNewTop ? attackerName.slice(0, 24) : boss.topAttacker,
+    topDamage: isNewTop ? candidateTotal : boss.topDamage,
+    lastHitAt: now,
+    resolved: won ? true : boss.resolved,
+    won: won ? true : boss.won
+  };
+}
+var DUET_EXCHANGES = [
+  {
+    topic: "kopi_malam",
+    make: (g) => [
+      { speaker: "satpam", text: `Bang Hansip, kopi saya kok cepet banget habis ya?` },
+      { speaker: "hansip", text: `Waduh ${g}, tadi saya kira itu punya saya, habis enak banget!` }
+    ]
+  },
+  {
+    topic: "suara_pohon",
+    make: (g) => [
+      { speaker: "hansip", text: `Pak ${g}, barusan dengar suara kresek di pohon beringin nggak?` },
+      { speaker: "satpam", text: `Ah tenang Bang, paling kucing RT sebelah lagi galau!` }
+    ]
+  },
+  {
+    topic: "gorengan",
+    make: () => [
+      { speaker: "satpam", text: `Malam ini paling pas ditemani bakwan anget sama cabai rawit nih.` },
+      { speaker: "hansip", text: `Setuju Pak! Kalau ada warga lewat bawa gorengan, wajib lapor pos!` }
+    ]
+  },
+  {
+    topic: "ngantuk",
+    make: (g) => [
+      { speaker: "hansip", text: `Pak ${g}, mata saya udah mulai lima watt nih.` },
+      { speaker: "satpam", text: `Jangan merem Bang! Nanti warga kirim kopi, melek bareng sampai subuh!` }
+    ]
+  },
+  {
+    topic: "gaji_sultan",
+    make: () => [
+      { speaker: "satpam", text: `Keren banget ya warga live malam ini, ramai terus di portal!` },
+      { speaker: "hansip", text: `Iya Pak, semoga rezeki para sultan dan warga lancar terus ya!` }
+    ]
+  },
+  {
+    topic: "knalpot",
+    make: () => [
+      { speaker: "hansip", text: `Kalau ada motor knalpot brong lewat lagi, saya semprit dua kali Pak!` },
+      { speaker: "satpam", text: `Boleh Bang, tapi jangan sambil minum kopi nanti keselek!` }
+    ]
+  },
+  {
+    topic: "sarung",
+    make: (g) => [
+      { speaker: "satpam", text: `Angin malam makin adem ya Bang, berasa di puncak nih.` },
+      { speaker: "hansip", text: `Betul Pak ${g}, untung sarung saya rangkap dua biar nggak masuk angin.` }
+    ]
+  }
+];
+function pickDuetExchange(ctx = {}, rng = Math.random, now = Date.now()) {
+  const guard = (ctx.guardName || "Pak Satpam").replace(/^pak\s+/i, "").trim().slice(0, 14) || "Satpam";
+  if (ctx.weatherMode === "rain") {
+    const rainLines = [
+      { speaker: "satpam", text: "Hujan makin deres nih Bang, awas genteng pos bocor di pojok!" },
+      { speaker: "hansip", text: "Aman Pak, ember udah saya taruh! Suasana jadi makin syahdu buat ngopi." }
+    ];
+    return {
+      id: `duet-rain-${now}-${Math.floor(rng() * 999)}`,
+      topic: "hujan",
+      lines: rainLines
+    };
+  }
+  if (ctx.blackoutActive) {
+    return {
+      id: `duet-blackout-${now}-${Math.floor(rng() * 999)}`,
+      topic: "padam",
+      lines: [
+        { speaker: "hansip", text: "Gelap banget Pak, senter saya malah tinggal kedip-kedip!" },
+        { speaker: "satpam", text: "Sabar Bang, warga lagi bantu tap layar buat nyalain genset!" }
+      ]
+    };
+  }
+  const idx = Math.floor(Math.max(0, Math.min(0.9999, rng())) * DUET_EXCHANGES.length);
+  const picked = DUET_EXCHANGES[idx];
+  return {
+    id: `duet-${picked.topic}-${now}-${Math.floor(rng() * 999)}`,
+    topic: picked.topic,
+    lines: picked.make(guard)
+  };
+}
+var TRIAL_OFFENSES = [
+  "Lupa bawa KTP & alasan beli seblak",
+  "Lewat portal lupa ucap salam",
+  "Ngaku kurir COD jam dua pagi",
+  "Ngetawain Pak Satpam lagi ngantuk",
+  "Parkir sendal jepit di tengah gang"
+];
+function createTrial(defendantName, offense, now = Date.now(), durationMs = 24e3, rng = Math.random) {
+  const safeName = (defendantName || "Warga Bandel").replace(/^@/, "").trim().slice(0, 22) || "Warga Bandel";
+  const pickedOffense = offense && offense.trim().slice(0, 64) || TRIAL_OFFENSES[Math.floor(Math.max(0, Math.min(0.9999, rng())) * TRIAL_OFFENSES.length)];
+  return {
+    id: `trial-${now}`,
+    defendantName: safeName,
+    offense: pickedOffense,
+    votes: { pushup: 0, kopi: 0, bebas: 0 },
+    endsAt: now + Math.max(6e3, durationMs),
+    resolved: false
+  };
+}
+function parseTrialVote(comment) {
+  const norm = comment.trim().toLowerCase();
+  if (!norm) return null;
+  if (/^(#?1|!pushup|push\s*-?\s*up|squat)\b/.test(norm)) return "pushup";
+  if (/^(#?2|!kopi|kopi\s*pahit|minum\s*kopi)\b/.test(norm)) return "kopi";
+  if (/^(#?3|!bebas|bebas|bebasin|maafin|ampun)\b/.test(norm)) return "bebas";
+  return null;
+}
+function resolveTrialVerdict(trial) {
+  const { pushup, kopi, bebas } = trial.votes;
+  if (pushup >= kopi && pushup >= bebas && pushup > 0) return "pushup";
+  if (kopi >= pushup && kopi >= bebas && kopi > 0) return "kopi";
+  if (bebas > pushup && bebas > kopi) return "bebas";
+  return "pushup";
+}
 
 // src/game/ttsScripts.ts
 var ALLOWED_TTS_VOICES = [
@@ -654,6 +930,9 @@ var ALLOWED_TTS_VOICES = [
 var MAX_TTS_TEXT_LENGTH = 220;
 function sanitizeForSpeech(raw, maxLen = 140) {
   return raw.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ").replace(/@+/g, "").replace(/_/g, " ").replace(/[~^*|`<>[\]{}]/g, " ").replace(/([!?.]){2,}/g, "$1").replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+function normalizeTtsCachePhrase(raw) {
+  return raw.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
 
 // server.ts
@@ -705,6 +984,7 @@ function checkReplyRateLimit(clientKey) {
   return true;
 }
 var ttsCache = /* @__PURE__ */ new Map();
+var ttsNormalizedCache = /* @__PURE__ */ new Map();
 var TTS_CACHE_MAX = 120;
 var ttsRateBuckets = /* @__PURE__ */ new Map();
 var TTS_MODEL_COOLDOWN_MS = 10 * 6e4;
@@ -821,6 +1101,16 @@ var disturbanceEndsAt = 0;
 var guardSleepEndsAt = 0;
 var guardCoffeeEndsAt = 0;
 var spotlightEndsAt = 0;
+var visitCounts = {};
+var activeBoss = null;
+var bossClearAt = 0;
+var bossAttackers = /* @__PURE__ */ new Map();
+var activeTrial = null;
+var trialClearAt = 0;
+var trialVoters = /* @__PURE__ */ new Set();
+var lastDuetAt = Date.now();
+var lastVendorPassAt = Date.now();
+var vendorToggle = "bakso";
 var tikfinityUrl = DEFAULT_TIKFINITY_WS_URL;
 var tikfinityConnected = false;
 var tikfinityReconnecting = false;
@@ -835,6 +1125,14 @@ function loadPersistedState() {
   try {
     if (!fs.existsSync(STATE_FILE)) return;
     const raw = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+    if (raw.visitCounts && typeof raw.visitCounts === "object") {
+      const next = {};
+      for (const [k, v] of Object.entries(raw.visitCounts).slice(0, 400)) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0) next[k.toLowerCase().slice(0, 24)] = Math.floor(n);
+      }
+      visitCounts = next;
+    }
     if (Array.isArray(raw.leaderboard) && raw.leaderboard.length > 0) {
       leaderboard = raw.leaderboard.slice(0, 3).map((e) => ({
         username: String(e.username || "warga"),
@@ -880,7 +1178,9 @@ function loadPersistedState() {
         guardName: typeof p.guardName === "string" && p.guardName.trim() ? p.guardName.trim().slice(0, 20) : "Pak Satpam",
         guardUniform: validUniforms.includes(p.guardUniform) ? p.guardUniform : "satpam",
         cameraPreset: validCams.includes(p.cameraPreset) ? p.cameraPreset : "normal",
-        guardAutoReply: p.guardAutoReply !== false
+        guardAutoReply: p.guardAutoReply !== false,
+        autoDuet: p.autoDuet !== false,
+        ttsSmartSave: p.ttsSmartSave !== false
       };
     }
     if (raw.weatherMode === "rain" || raw.weatherMode === "clear") {
@@ -898,6 +1198,10 @@ function schedulePersist() {
   persistTimer = setTimeout(() => {
     persistTimer = null;
     try {
+      const cappedVisits = {};
+      for (const [k, v] of Object.entries(visitCounts).slice(-400)) {
+        cappedVisits[k] = v;
+      }
       const payload = {
         leaderboard,
         hallOfFame,
@@ -905,7 +1209,8 @@ function schedulePersist() {
         presets,
         weatherMode,
         totalPassed,
-        totalLikes
+        totalLikes,
+        visitCounts: cappedVisits
       };
       const tmpFile = `${STATE_FILE}.tmp`;
       fs.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
@@ -944,6 +1249,8 @@ function getSnapshot(now = Date.now()) {
     activePoll,
     activeTapWar,
     activeQuiz,
+    activeBoss,
+    activeTrial,
     dawnReport,
     posLevel: computePosLevel(shiftCoins, totalLikes),
     giftCombo: giftCombo && now < giftCombo.endsAt ? giftCombo : null,
@@ -1091,17 +1398,89 @@ function generateDawnReport(now = Date.now()) {
   broadcast({ type: "dawn:report", report, snapshot: getSnapshot(now) });
   return report;
 }
+function resolveBossBattle(won, now) {
+  if (!activeBoss || activeBoss.resolved) return;
+  activeBoss = { ...activeBoss, resolved: true, won };
+  bossClearAt = now + 5e3;
+  if (won) {
+    portalEnergy = Math.min(100, Math.round((portalEnergy + 25) * 10) / 10);
+    if (activeBoss.topAttacker) {
+      const topName = activeBoss.topAttacker;
+      const topKey = topName.toLowerCase().replace(/\s+/g, "_").slice(0, 24);
+      leaderboard = updateLeaderboard(leaderboard, topKey, topName, 100, "Juara Boss", 3);
+      hallOfFame = updateHallOfFame(hallOfFame, topKey, topName, 100, 10);
+    }
+    pushFeedItem({
+      id: `boss-win-${now}`,
+      type: "system",
+      user: "Boss Kalah!",
+      text: `${activeBoss.name} dikalahkan! +25% Energi Portal${activeBoss.topAttacker ? ` \xB7 Bonus +100 koin untuk ${activeBoss.topAttacker}` : ""}!`,
+      timestamp: now
+    });
+    broadcast({ type: "fireworks:burst", reason: `boss_win:${activeBoss.kind}` });
+  } else {
+    pushFeedItem({
+      id: `boss-lose-${now}`,
+      type: "system",
+      user: "Boss Kabur!",
+      text: `${activeBoss.name} lolos sebelum waktu habis!`,
+      timestamp: now
+    });
+  }
+  schedulePersist();
+  broadcast({ type: "boss:updated", boss: activeBoss, snapshot: getSnapshot(now) });
+}
+function hitActiveBoss(damage, attackerName, now) {
+  if (!activeBoss || activeBoss.resolved || damage <= 0) return { updated: false, won: false };
+  const key = (attackerName || "warga").slice(0, 24);
+  const prevTotal = bossAttackers.get(key) || 0;
+  const nextTotal = prevTotal + Math.round(damage);
+  bossAttackers.set(key, nextTotal);
+  const nextBoss = applyBossDamage(activeBoss, damage, key, now, nextTotal);
+  activeBoss = nextBoss;
+  return { updated: true, won: Boolean(nextBoss.won) };
+}
+function finalizeActiveTrial(now = Date.now()) {
+  if (!activeTrial || activeTrial.resolved) return;
+  const verdict = resolveTrialVerdict(activeTrial);
+  activeTrial = {
+    ...activeTrial,
+    resolved: true,
+    verdict
+  };
+  trialClearAt = now + 5500;
+  const verdictLabel = verdict === "pushup" ? "Hukuman Push-Up!" : verdict === "kopi" ? "Traktir Kopi Pahit!" : "Bebas Bersyarat!";
+  pushFeedItem({
+    id: `trial-end-${now}`,
+    type: "system",
+    user: "Ketok Palu!",
+    text: `Sidang ${activeTrial.defendantName}: ${verdictLabel}`,
+    timestamp: now
+  });
+  const snap = getSnapshot(now);
+  broadcast({ type: "trial:updated", trial: activeTrial, snapshot: snap });
+  if (verdict === "bebas") {
+    broadcast({ type: "fireworks:burst", reason: "trial_bebas" });
+  }
+}
 function processGameEvent(event) {
   if (!addEventIdIfNew(seenEventIds, event.id, 300)) {
     return;
   }
   const now = event.timestamp || Date.now();
   lastEventAt = now;
+  const userKey = (event.username || event.nickname || "warga").toLowerCase().slice(0, 24);
+  const isVip = leaderboard.slice(0, 3).some((e) => e.username.toLowerCase() === userKey);
+  event.isVip = isVip;
+  const userTotalCoins = hallOfFame.find((e) => e.username.toLowerCase() === userKey)?.totalCoins || 0;
   let milestoneHit = null;
   let blackoutChanged = null;
   let pollUpdated = false;
+  let trialUpdated = false;
   let tapWarUpdated = false;
   let tapWarWonNow = false;
+  let bossUpdated = false;
+  let bossWonNow = false;
   let quizResolvedBy = null;
   let spawnPatrolBy = null;
   let fireworksBy = null;
@@ -1111,6 +1490,9 @@ function processGameEvent(event) {
     const rawComment = event.comment || "Assalamualaikum pak!";
     const comment = presets.profanityFilter ? censorProfanity(rawComment) : rawComment;
     event.comment = comment;
+    visitCounts[userKey] = (visitCounts[userKey] || 0) + 1;
+    event.visitCount = visitCounts[userKey];
+    event.rank = resolveResidentRank(event.visitCount, userTotalCoins, isVip);
     const cmd = parseChatCommand(rawComment);
     if (cmd) {
       const pantun = cmd === "pantun" ? pickPantun() : void 0;
@@ -1137,6 +1519,15 @@ function processGameEvent(event) {
         pollUpdated = true;
       }
     }
+    if (activeTrial && !activeTrial.resolved) {
+      const verdict = parseTrialVote(rawComment);
+      const voterKey = event.username.toLowerCase();
+      if (verdict && !trialVoters.has(voterKey)) {
+        trialVoters.add(voterKey);
+        activeTrial.votes[verdict] += 1;
+        trialUpdated = true;
+      }
+    }
     if (activeQuiz && !activeQuiz.resolved && matchesQuizAnswer(rawComment, activeQuizKeywords)) {
       leaderboard = updateLeaderboard(
         leaderboard,
@@ -1157,14 +1548,31 @@ function processGameEvent(event) {
         tapWarWonNow = true;
       }
     }
+    if (activeBoss && !activeBoss.resolved && matchesBossAttackKeyword(rawComment)) {
+      const hit = hitActiveBoss(5, event.nickname, now);
+      if (hit.updated) bossUpdated = true;
+      if (hit.won) bossWonNow = true;
+    }
     if (event.shouldSpawnResident && !event.ktp) {
       event.ktp = pickKtpInspection();
+    }
+    if (event.shouldSpawnResident) {
+      event.ktpCard = generateFunnyKtp(
+        event.username,
+        event.nickname,
+        event.visitCount,
+        event.ktp,
+        isVip,
+        `ktp-${event.id}`,
+        event.avatarUrl,
+        userTotalCoins
+      );
     }
     const ktpTag = event.ktp ? ` [${event.ktp.label}]` : "";
     pushFeedItem({
       id: event.id,
       type: "comment",
-      user: event.nickname,
+      user: isVip ? `VIP ${event.nickname}` : event.nickname,
       text: `${comment}${ktpTag}`,
       timestamp: now
     });
@@ -1172,6 +1580,34 @@ function processGameEvent(event) {
       totalPassed += 1;
       if (totalPassed > records.bestPassed) records.bestPassed = totalPassed;
     }
+  } else if (event.type === "follow" || event.type === "share" || event.type === "join") {
+    if (event.type === "join") {
+      visitCounts[userKey] = (visitCounts[userKey] || 0) + 1;
+      event.visitCount = visitCounts[userKey];
+      event.rank = resolveResidentRank(event.visitCount, userTotalCoins, isVip);
+      event.ktpCard = generateFunnyKtp(
+        event.username,
+        event.nickname,
+        event.visitCount,
+        pickKtpInspection(),
+        isVip,
+        `ktp-${event.id}`,
+        event.avatarUrl,
+        userTotalCoins
+      );
+    }
+    if (event.type === "follow") {
+      portalEnergy = Math.min(100, Math.round((portalEnergy + 2) * 10) / 10);
+    } else if (event.type === "share") {
+      portalEnergy = Math.min(100, Math.round((portalEnergy + 4) * 10) / 10);
+    }
+    pushFeedItem({
+      id: event.id,
+      type: "system",
+      user: isVip ? `VIP ${event.nickname}` : event.nickname,
+      text: event.type === "follow" ? "Baru saja follow! Resmi jadi warga tetap." : event.type === "share" ? "Membagikan live pos ronda ke tetangga!" : `Masuk ke pos ronda (kunjungan ke-${event.visitCount || 1}).`,
+      timestamp: now
+    });
   } else if (event.type === "like") {
     const likes = event.likes || 5;
     const prevLikes = totalLikes;
@@ -1185,6 +1621,12 @@ function processGameEvent(event) {
       if (activeTapWar.progress >= activeTapWar.goal) {
         tapWarWonNow = true;
       }
+    }
+    if (activeBoss && !activeBoss.resolved) {
+      const dmg = Math.min(8, Math.max(2, Math.floor(likes / 2)));
+      const hit = hitActiveBoss(dmg, event.nickname, now);
+      if (hit.updated) bossUpdated = true;
+      if (hit.won) bossWonNow = true;
     }
     if (blackoutActive && portalEnergy >= 25) {
       blackoutActive = false;
@@ -1247,6 +1689,12 @@ function processGameEvent(event) {
     if (giftCombo.count >= 3) {
       comboMilestone = { count: giftCombo.count, triggerUser: event.nickname };
       fireworksBy = event.nickname;
+    }
+    if (activeBoss && !activeBoss.resolved) {
+      const dmg = Math.min(45, Math.max(4, Math.round(coins * 0.4)));
+      const hit = hitActiveBoss(dmg, event.nickname, now);
+      if (hit.updated) bossUpdated = true;
+      if (hit.won) bossWonNow = true;
     }
     if (event.tier === "small") {
       const effect = event.smallEffect || "sleep";
@@ -1324,10 +1772,18 @@ function processGameEvent(event) {
   if (pollUpdated && activePoll) {
     broadcast({ type: "poll:updated", poll: activePoll, snapshot: snap });
   }
+  if (trialUpdated && activeTrial) {
+    broadcast({ type: "trial:updated", trial: activeTrial, snapshot: snap });
+  }
   if (tapWarWonNow && activeTapWar) {
     resolveTapWar(true, now);
   } else if (tapWarUpdated && activeTapWar) {
     broadcast({ type: "tapwar:updated", tapWar: activeTapWar, snapshot: snap });
+  }
+  if (bossWonNow && activeBoss) {
+    resolveBossBattle(true, now);
+  } else if (bossUpdated && activeBoss) {
+    broadcast({ type: "boss:updated", boss: activeBoss, snapshot: snap });
   }
   if (quizResolvedBy && activeQuiz) {
     resolveQuiz(quizResolvedBy.name, now);
@@ -1562,6 +2018,56 @@ setInterval(() => {
     activeQuizKeywords = [];
     activeQuizAnswer = "";
     broadcast({ type: "quiz:updated", quiz: null, snapshot: getSnapshot(now) });
+  }
+  if (activeBoss && !activeBoss.resolved && now >= activeBoss.endsAt) {
+    resolveBossBattle(false, now);
+  } else if (activeBoss && activeBoss.resolved && bossClearAt > 0 && now >= bossClearAt) {
+    activeBoss = null;
+    bossClearAt = 0;
+    bossAttackers.clear();
+    broadcast({ type: "boss:updated", boss: null, snapshot: getSnapshot(now) });
+  }
+  if (activeTrial && !activeTrial.resolved && now >= activeTrial.endsAt) {
+    finalizeActiveTrial(now);
+  } else if (activeTrial && activeTrial.resolved && trialClearAt > 0 && now >= trialClearAt) {
+    activeTrial = null;
+    trialClearAt = 0;
+    trialVoters.clear();
+    broadcast({ type: "trial:updated", trial: null, snapshot: getSnapshot(now) });
+  }
+  if (wss.clients.size > 0 && !activeBoss && !activeTrial && now >= raidEndsAt && now - lastVendorPassAt >= 58e3) {
+    lastVendorPassAt = now;
+    const kind = vendorToggle;
+    vendorToggle = vendorToggle === "bakso" ? "nasgor" : "bakso";
+    pushFeedItem({
+      id: `vendor-auto-${now}`,
+      type: "system",
+      user: kind === "bakso" ? "Abang Bakso" : "Bang Nasgor",
+      text: kind === "bakso" ? "Ting-ting! Gerobak Bakso Malang lewat depan pos!" : "Tek-tek! Gerobak Nasi Goreng lewat depan portal!",
+      timestamp: now
+    });
+    broadcast({ type: "vendor:pass", kind, snapshot: getSnapshot(now) });
+  }
+  if (presets.autoDuet && wss.clients.size > 0 && !activeBoss && !activeTrial && now >= raidEndsAt && now - lastDuetAt >= 38e3 && now - lastEventAt >= 1e4) {
+    lastDuetAt = now;
+    const exchange = pickDuetExchange(
+      {
+        guardName: presets.guardName,
+        weatherMode,
+        securityStatus: resolveSecurityStatus({
+          now,
+          raidEndsAt,
+          disturbanceEndsAt,
+          guardSleepEndsAt,
+          portalEnergy
+        }),
+        nightMinutes,
+        blackoutActive
+      },
+      Math.random,
+      now
+    );
+    broadcast({ type: "duet:play", exchange, snapshot: getSnapshot(now) });
   }
   if (giftCombo && now >= giftCombo.endsAt) {
     giftCombo = null;
@@ -1875,12 +2381,140 @@ app.post("/api/simulate", (req, res) => {
       guardName: typeof p.guardName === "string" && p.guardName.trim() ? p.guardName.trim().slice(0, 20) : presets.guardName,
       guardUniform: validUniforms.includes(p.guardUniform) ? p.guardUniform : presets.guardUniform,
       cameraPreset: validCams.includes(p.cameraPreset) ? p.cameraPreset : presets.cameraPreset,
-      guardAutoReply: typeof p.guardAutoReply === "boolean" ? p.guardAutoReply : presets.guardAutoReply
+      guardAutoReply: typeof p.guardAutoReply === "boolean" ? p.guardAutoReply : presets.guardAutoReply,
+      autoDuet: typeof p.autoDuet === "boolean" ? p.autoDuet : presets.autoDuet,
+      ttsSmartSave: typeof p.ttsSmartSave === "boolean" ? p.ttsSmartSave : presets.ttsSmartSave
     };
     schedulePersist();
     const snap = getSnapshot(now);
     broadcast({ type: "state:sync", payload: snap });
     res.json({ ok: true, snapshot: snap });
+    return;
+  }
+  if (action === "boss_start") {
+    const kind = payload.bossKind === "penunggu_pohon" ? "penunggu_pohon" : "maling_jumbo";
+    bossAttackers.clear();
+    bossClearAt = 0;
+    activeBoss = createBossBattle(kind, now, 100, 45e3);
+    pushFeedItem({
+      id: `boss-start-${now}`,
+      type: "system",
+      user: "BOSS MUNCUL!",
+      text: `${activeBoss.name} hadir di depan portal! Serang bareng!`,
+      timestamp: now
+    });
+    const snap = getSnapshot(now);
+    broadcast({ type: "boss:updated", boss: activeBoss, snapshot: snap });
+    res.json({ ok: true, snapshot: snap });
+    return;
+  }
+  if (action === "boss_hit") {
+    if (!activeBoss || activeBoss.resolved) {
+      res.json({ ok: true, snapshot: getSnapshot(now) });
+      return;
+    }
+    const attacker = (payload.username || "Warga Kompak").replace(/^@/, "").trim().slice(0, 24) || "Warga Kompak";
+    const dmg = Math.max(1, Math.min(100, Math.round(payload.bossDamage ?? 25)));
+    const hit = hitActiveBoss(dmg, attacker, now);
+    if (hit.won) {
+      resolveBossBattle(true, now);
+    } else if (hit.updated) {
+      broadcast({ type: "boss:updated", boss: activeBoss, snapshot: getSnapshot(now) });
+    }
+    res.json({ ok: true, snapshot: getSnapshot(now) });
+    return;
+  }
+  if (action === "boss_end") {
+    if (activeBoss && !activeBoss.resolved) {
+      resolveBossBattle(false, now);
+    } else {
+      activeBoss = null;
+      bossClearAt = 0;
+      bossAttackers.clear();
+      broadcast({ type: "boss:updated", boss: null, snapshot: getSnapshot(now) });
+    }
+    res.json({ ok: true, snapshot: getSnapshot(now) });
+    return;
+  }
+  if (action === "trial_start") {
+    const sampleUser = SAMPLE_USERS[simCounter % SAMPLE_USERS.length];
+    const defendant = (payload.username || sampleUser.nickname).replace(/^@/, "").trim().slice(0, 22) || sampleUser.nickname;
+    trialVoters.clear();
+    trialClearAt = 0;
+    activeTrial = createTrial(defendant, void 0, now, 24e3);
+    pushFeedItem({
+      id: `trial-start-${now}`,
+      type: "system",
+      user: "Sidang Warga",
+      text: `${activeTrial.defendantName} disidang: ${activeTrial.offense}`,
+      timestamp: now
+    });
+    const snap = getSnapshot(now);
+    broadcast({ type: "trial:updated", trial: activeTrial, snapshot: snap });
+    res.json({ ok: true, snapshot: snap });
+    return;
+  }
+  if (action === "trial_vote") {
+    if (activeTrial && !activeTrial.resolved) {
+      const verdict = payload.trialVerdict === "kopi" || payload.trialVerdict === "bebas" ? payload.trialVerdict : "pushup";
+      activeTrial.votes[verdict] += 1;
+      const snap = getSnapshot(now);
+      broadcast({ type: "trial:updated", trial: activeTrial, snapshot: snap });
+      res.json({ ok: true, snapshot: snap });
+      return;
+    }
+    res.json({ ok: true, snapshot: getSnapshot(now) });
+    return;
+  }
+  if (action === "trial_end") {
+    if (activeTrial && !activeTrial.resolved) {
+      finalizeActiveTrial(now);
+    } else {
+      activeTrial = null;
+      trialClearAt = 0;
+      trialVoters.clear();
+      broadcast({ type: "trial:updated", trial: null, snapshot: getSnapshot(now) });
+    }
+    res.json({ ok: true, snapshot: getSnapshot(now) });
+    return;
+  }
+  if (action === "vendor_pass") {
+    const kind = payload.vendorKind === "nasgor" ? "nasgor" : "bakso";
+    lastVendorPassAt = now;
+    pushFeedItem({
+      id: `vendor-sim-${now}`,
+      type: "system",
+      user: kind === "bakso" ? "Abang Bakso" : "Bang Nasgor",
+      text: kind === "bakso" ? "Ting-ting! Gerobak Bakso Malang melintas!" : "Tek-tek! Gerobak Nasi Goreng melintas!",
+      timestamp: now
+    });
+    const snap = getSnapshot(now);
+    broadcast({ type: "vendor:pass", kind, snapshot: snap });
+    res.json({ ok: true, snapshot: snap });
+    return;
+  }
+  if (action === "duet_now") {
+    lastDuetAt = now;
+    const exchange = pickDuetExchange(
+      {
+        guardName: presets.guardName,
+        weatherMode,
+        securityStatus: resolveSecurityStatus({
+          now,
+          raidEndsAt,
+          disturbanceEndsAt,
+          guardSleepEndsAt,
+          portalEnergy
+        }),
+        nightMinutes,
+        blackoutActive
+      },
+      Math.random,
+      now
+    );
+    const snap = getSnapshot(now);
+    broadcast({ type: "duet:play", exchange, snapshot: snap });
+    res.json({ ok: true, exchange, snapshot: snap });
     return;
   }
   if (action === "dawn_report") {
@@ -1915,6 +2549,12 @@ app.post("/api/simulate", (req, res) => {
     quizClearAt = 0;
     activeQuizKeywords = [];
     activeQuizAnswer = "";
+    activeBoss = null;
+    bossClearAt = 0;
+    bossAttackers.clear();
+    activeTrial = null;
+    trialClearAt = 0;
+    trialVoters.clear();
     dawnReport = null;
     raidEndsAt = 0;
     disturbanceEndsAt = 0;
@@ -1966,6 +2606,15 @@ app.post("/api/simulate", (req, res) => {
       nickname,
       likes: 10
     };
+  } else if (action === "follow" || action === "share" || action === "join") {
+    event = {
+      id,
+      source: "simulator",
+      timestamp: now,
+      type: action,
+      username,
+      nickname
+    };
   } else if (action === "gift_small") {
     const effect = payload.smallEffect || pickSmallGiftEffect();
     event = {
@@ -2014,10 +2663,89 @@ app.post("/api/simulate", (req, res) => {
   processGameEvent(event);
   res.json({ ok: true, event, snapshot: getSnapshot(now) });
 });
+app.post("/api/duet", async (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || "local";
+  const now = Date.now();
+  const securityStatus = resolveSecurityStatus({
+    now,
+    raidEndsAt,
+    disturbanceEndsAt,
+    guardSleepEndsAt,
+    portalEnergy
+  });
+  const fallback = pickDuetExchange(
+    {
+      guardName: presets.guardName || "Pak Satpam",
+      weatherMode,
+      securityStatus,
+      nightMinutes,
+      blackoutActive
+    },
+    Math.random,
+    now
+  );
+  if (!checkReplyRateLimit(clientIp) || !process.env.GEMINI_API_KEY || now < replyModelCooldownUntil) {
+    res.json({ ok: true, exchange: fallback, source: "rule" });
+    return;
+  }
+  const guard = presets.guardName || "Pak Satpam";
+  let timer;
+  try {
+    const requestPromise = textAi.interactions.create(
+      {
+        model: "gemini-helium",
+        system_instruction: `Tulis dialog komedi singkat 2 baris antara ${guard} (senior, kalem) dan Bang Hansip (ceria, jenaka) saat ronda malam di pos kompleks Griya Asri RT 04. Balas HANYA format JSON: {"satpam":"...","hansip":"..."}. Masing-masing maksimal 13 kata, bahasa Indonesia santai, tanpa emoji, tanpa hashtag.`,
+        input: `Cuaca: ${weatherMode === "rain" ? "gerimis malam" : "cerah"}, status: ${securityStatus}. Buat celetukan baru.`,
+        store: false
+      },
+      { maxRetries: 0, timeout: 2200 }
+    );
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error("Duet timeout");
+        err.status = 429;
+        reject(err);
+      }, 2400);
+    });
+    const interaction = await Promise.race([requestPromise, timeoutPromise]);
+    clearTimeout(timer);
+    const rawText = typeof interaction.output_text === "string" ? interaction.output_text : "";
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      res.json({ ok: true, exchange: fallback, source: "rule" });
+      return;
+    }
+    const parsed = JSON.parse(jsonMatch[0]);
+    const sLine = sanitizeForSpeech(String(parsed.satpam || ""), 120);
+    const hLine = sanitizeForSpeech(String(parsed.hansip || ""), 120);
+    if (!sLine || !hLine) {
+      res.json({ ok: true, exchange: fallback, source: "rule" });
+      return;
+    }
+    const exchange = {
+      id: `duet-ai-${now}`,
+      topic: "ai_banter",
+      lines: [
+        { speaker: "satpam", text: sLine },
+        { speaker: "hansip", text: hLine }
+      ]
+    };
+    res.json({ ok: true, exchange, source: "ai" });
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    const status = typeof err === "object" && err !== null && "status" in err ? Number(err.status) : 500;
+    const msg = err instanceof Error ? err.message : "";
+    if (status === 429 || status === 403 || status === 503 || /timeout|timed out|abort/i.test(msg)) {
+      replyModelCooldownUntil = Date.now() + 3 * 6e4;
+    }
+    res.json({ ok: true, exchange: fallback, source: "rule" });
+  }
+});
 app.post("/api/guard-reply", async (req, res) => {
   const clientIp = req.ip || req.socket.remoteAddress || "local";
   const rawComment = typeof req.body?.comment === "string" ? req.body.comment : "";
   const rawNickname = typeof req.body?.nickname === "string" ? req.body.nickname : "warga";
+  const isVip = Boolean(req.body?.isVip);
   const safeComment = sanitizeForSpeech(
     presets.profanityFilter ? censorProfanity(rawComment) : rawComment,
     140
@@ -2031,11 +2759,11 @@ app.post("/api/guard-reply", async (req, res) => {
   const isSleeping = now < guardSleepEndsAt;
   const isCoffee = now < guardCoffeeEndsAt;
   const securityStatus = resolveSecurityStatus({
-    portalEnergy,
-    isRaid: now < raidEndsAt,
-    hasDisturbance: now < disturbanceEndsAt,
-    isSleeping,
-    blackoutActive
+    now,
+    raidEndsAt,
+    disturbanceEndsAt,
+    guardSleepEndsAt,
+    portalEnergy
   });
   const ctx = {
     guardName: presets.guardName || "Pak Satpam",
@@ -2045,7 +2773,8 @@ app.post("/api/guard-reply", async (req, res) => {
     isSleeping,
     isCoffee
   };
-  const fallbackReply = buildGuardCommentReply(safeComment, safeNick, ctx);
+  const baseFallback = buildGuardCommentReply(safeComment, safeNick, ctx);
+  const fallbackReply = isVip ? `Siap Sultan ${safeNick}! ${baseFallback}` : baseFallback;
   if (!checkReplyRateLimit(clientIp) || !process.env.GEMINI_API_KEY || now < replyModelCooldownUntil) {
     res.json({ ok: true, reply: fallbackReply, source: "rule" });
     return;
@@ -2059,18 +2788,18 @@ app.post("/api/guard-reply", async (req, res) => {
     const requestPromise = textAi.interactions.create(
       {
         model: "gemini-helium",
-        system_instruction: `Kamu adalah ${ctx.guardName}, satpam pos ronda kompleks Griya Asri RT 04 di siaran langsung TikTok malam. Jawab komentar penonton dalam bahasa Indonesia santai, ramah, hangat, dan agak jenaka. WAJIB maksimal 1 kalimat singkat (maksimal 18 kata), sebut nama penonton, tanpa emoji, tanpa hashtag, tanpa tanda kutip. Jangan pernah menyebut dirimu AI.`,
+        system_instruction: `Kamu adalah ${ctx.guardName}, satpam pos ronda kompleks Griya Asri RT 04 di siaran langsung TikTok malam. Jawab komentar penonton dalam bahasa Indonesia santai, ramah, hangat, dan agak jenaka.${isVip ? " Penonton ini adalah Sultan VIP RT 04, sapa dengan hormat dan antusias ekstra!" : ""} WAJIB maksimal 1 kalimat singkat (maksimal 18 kata), sebut nama penonton, tanpa emoji, tanpa hashtag, tanpa tanda kutip. Jangan pernah menyebut dirimu AI.`,
         input: `Jam ${hh}:${mm}, cuaca ${weatherDesc}, kondisi: ${moodDesc}. Komentar dari ${safeNick}: "${safeComment}". Balas langsung sebagai ${ctx.guardName}:`,
         store: false
       },
-      { maxRetries: 0, timeout: 4500 }
+      { maxRetries: 0, timeout: 2200 }
     );
     const timeoutPromise = new Promise((_, reject) => {
       timer = setTimeout(() => {
         const err = new Error("Guard reply timeout");
         err.status = 429;
         reject(err);
-      }, 4800);
+      }, 2400);
     });
     const interaction = await Promise.race([requestPromise, timeoutPromise]);
     clearTimeout(timer);
@@ -2087,7 +2816,8 @@ app.post("/api/guard-reply", async (req, res) => {
   } catch (err) {
     if (timer) clearTimeout(timer);
     const status = typeof err === "object" && err !== null && "status" in err ? Number(err.status) : 500;
-    if (status === 429 || status === 403 || status === 503) {
+    const msg = err instanceof Error ? err.message : "";
+    if (status === 429 || status === 403 || status === 503 || /timeout|timed out|abort/i.test(msg)) {
       replyModelCooldownUntil = Date.now() + 3 * 6e4;
     }
     res.json({ ok: true, reply: fallbackReply, source: "rule" });
@@ -2117,7 +2847,10 @@ app.post("/api/tts", async (req, res) => {
     0,
     160
   );
+  const priority = req.body?.priority === "high" || req.body?.priority === "low" ? req.body.priority : "normal";
+  const smartSave = req.body?.smartSave !== false;
   const cacheKey = `${voice}::${style}::${text}`;
+  const normalizedKey = `${voice}::${normalizeTtsCachePhrase(text)}`;
   const cached = ttsCache.get(cacheKey);
   if (cached) {
     res.json({
@@ -2128,14 +2861,38 @@ app.post("/api/tts", async (req, res) => {
     });
     return;
   }
-  const diskCached = readTtsDiskCache(cacheKey);
+  const mappedKey = ttsNormalizedCache.get(normalizedKey);
+  if (mappedKey) {
+    const normCached = ttsCache.get(mappedKey) || readTtsDiskCache(mappedKey);
+    if (normCached) {
+      ttsCache.set(cacheKey, normCached);
+      res.json({
+        ok: true,
+        audio: normCached.data,
+        mimeType: normCached.mimeType,
+        cached: true
+      });
+      return;
+    }
+  }
+  const diskCached = readTtsDiskCache(cacheKey) || readTtsDiskCache(normalizedKey);
   if (diskCached) {
     ttsCache.set(cacheKey, diskCached);
+    ttsNormalizedCache.set(normalizedKey, cacheKey);
     res.json({
       ok: true,
       audio: diskCached.data,
       mimeType: diskCached.mimeType,
       cached: true
+    });
+    return;
+  }
+  if (smartSave && priority === "low") {
+    res.status(200).json({
+      ok: false,
+      fallback: "browser",
+      code: "SMART_SAVE",
+      error: "Mode Hemat Kuota aktif \u2014 melewati panggilan API prioritas rendah."
     });
     return;
   }
@@ -2212,7 +2969,9 @@ app.post("/api/tts", async (req, res) => {
       }
       const mimeType = audio.mime_type || "audio/wav";
       ttsCache.set(cacheKey, { data: audio.data, mimeType });
+      ttsNormalizedCache.set(normalizedKey, cacheKey);
       writeTtsDiskCache(cacheKey, audio.data);
+      writeTtsDiskCache(normalizedKey, audio.data);
       if (ttsCache.size > TTS_CACHE_MAX) {
         const oldestKey = ttsCache.keys().next().value;
         if (oldestKey) ttsCache.delete(oldestKey);

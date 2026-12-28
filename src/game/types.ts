@@ -32,6 +32,71 @@ export interface KtpInspection {
   isWarning: boolean;
 }
 
+export type ResidentRankId = 'baru' | 'kos' | 'rt' | 'sultan';
+
+export interface ResidentRankInfo {
+  id: ResidentRankId;
+  label: string;
+  colorClass: string;
+}
+
+export interface KtpCardData {
+  id: string;
+  username: string;
+  nickname: string;
+  nik: string;
+  alamat: string;
+  pekerjaan: string;
+  statusLabel: string;
+  isWarning: boolean;
+  visitCount: number;
+  isVip: boolean;
+  rank?: ResidentRankInfo;
+  avatarUrl?: string;
+}
+
+export type VendorCartKind = 'nasgor' | 'bakso';
+
+export type TrialVerdict = 'pushup' | 'kopi' | 'bebas';
+
+export interface TrialState {
+  id: string;
+  defendantName: string;
+  offense: string;
+  votes: Record<TrialVerdict, number>;
+  endsAt: number;
+  resolved?: boolean;
+  verdict?: TrialVerdict;
+}
+
+export type BossKind = 'maling_jumbo' | 'penunggu_pohon';
+
+export interface BossBattleState {
+  id: string;
+  kind: BossKind;
+  name: string;
+  subtitle: string;
+  hp: number;
+  maxHp: number;
+  endsAt: number;
+  topAttacker: string;
+  topDamage: number;
+  lastHitAt: number;
+  resolved?: boolean;
+  won?: boolean;
+}
+
+export interface DuetLine {
+  speaker: 'satpam' | 'hansip';
+  text: string;
+}
+
+export interface DuetExchange {
+  id: string;
+  topic: string;
+  lines: [DuetLine, DuetLine];
+}
+
 export interface SultanEntry {
   username: string;
   nickname: string;
@@ -69,7 +134,7 @@ export interface TikTokGameEvent {
   id: string;
   source: 'tikfinity' | 'webhook' | 'simulator';
   timestamp: number;
-  type: 'comment' | 'like' | 'gift';
+  type: 'comment' | 'like' | 'gift' | 'follow' | 'share' | 'join';
   username: string;
   nickname: string;
   comment?: string;
@@ -81,6 +146,10 @@ export interface TikTokGameEvent {
   disturbance?: DisturbanceType;
   shouldSpawnResident?: boolean;
   ktp?: KtpInspection;
+  visitCount?: number;
+  ktpCard?: KtpCardData;
+  isVip?: boolean;
+  rank?: ResidentRankInfo;
   avatarUrl?: string;
 }
 
@@ -150,6 +219,8 @@ export interface LivePresets {
   guardUniform: GuardUniform;
   cameraPreset: CameraPreset;
   guardAutoReply: boolean;
+  autoDuet: boolean;
+  ttsSmartSave: boolean;
 }
 
 export type SoundboardEffect =
@@ -160,7 +231,11 @@ export type SoundboardEffect =
   | 'gonggong'
   | 'guntur'
   | 'bedug'
-  | 'kokok';
+  | 'kokok'
+  | 'dehem'
+  | 'tingting'
+  | 'tektek'
+  | 'tepuk';
 
 export interface ServerGameSnapshot {
   nightMinutes: number; // Minutes since 00:00, starts at 23*60 = 1380
@@ -180,6 +255,8 @@ export interface ServerGameSnapshot {
   activePoll: LivePoll | null;
   activeTapWar: TapWarState | null;
   activeQuiz: LiveQuizState | null;
+  activeBoss: BossBattleState | null;
+  activeTrial: TrialState | null;
   dawnReport: DawnReport | null;
   posLevel: number; // 0..3 visual upgrade level for pos ronda
   giftCombo: GiftComboState | null;
@@ -225,6 +302,26 @@ export type ServerWsMessage =
       snapshot: ServerGameSnapshot;
     }
   | {
+      type: 'boss:updated';
+      boss: BossBattleState | null;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
+      type: 'duet:play';
+      exchange: DuetExchange;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
+      type: 'trial:updated';
+      trial: TrialState | null;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
+      type: 'vendor:pass';
+      kind: VendorCartKind;
+      snapshot: ServerGameSnapshot;
+    }
+  | {
       type: 'patrol:spawn';
       triggerUser: string;
       snapshot: ServerGameSnapshot;
@@ -264,6 +361,9 @@ export interface ClientSimulatePayload {
   action:
     | 'comment'
     | 'like'
+    | 'follow'
+    | 'share'
+    | 'join'
     | 'gift_small'
     | 'gift_medium'
     | 'gift_large'
@@ -276,6 +376,14 @@ export interface ClientSimulatePayload {
     | 'tapwar_tap'
     | 'quiz_start'
     | 'quiz_end'
+    | 'boss_start'
+    | 'boss_hit'
+    | 'boss_end'
+    | 'trial_start'
+    | 'trial_vote'
+    | 'trial_end'
+    | 'vendor_pass'
+    | 'duet_now'
     | 'patrol'
     | 'fireworks'
     | 'chat_command'
@@ -288,6 +396,10 @@ export interface ClientSimulatePayload {
   comment?: string;
   smallEffect?: SmallGiftEffect;
   disturbance?: DisturbanceType;
+  bossKind?: BossKind;
+  bossDamage?: number;
+  vendorKind?: VendorCartKind;
+  trialVerdict?: TrialVerdict;
   command?: ChatCommandKind;
   scenario?: ScenarioPresetKind;
   weatherMode?: WeatherMode;

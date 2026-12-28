@@ -3,15 +3,18 @@ import {
   Clock,
   CloudRain,
   Crown,
+  Gavel,
   Heart,
   HelpCircle,
+  IdCard,
   Moon,
   Radio,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
-  Swords,
+  Skull,
   Sunrise,
+  Swords,
   Trophy,
   Volume2,
   X,
@@ -21,14 +24,17 @@ import {
 import { formatNightClock } from '../game/rules';
 import type { TtsStatusSnapshot } from '../game/tts';
 import type {
+  BossBattleState,
   DawnReport,
   GiftComboState,
   HallOfFameEntry,
+  KtpCardData,
   LivePoll,
   LiveQuizState,
   SecurityStatus,
   SultanEntry,
   TapWarState,
+  TrialState,
   WeatherMode,
 } from '../game/types';
 
@@ -49,6 +55,9 @@ interface StageHudProps {
   activePoll?: LivePoll | null;
   activeTapWar?: TapWarState | null;
   activeQuiz?: LiveQuizState | null;
+  activeBoss?: BossBattleState | null;
+  activeTrial?: TrialState | null;
+  ktpCard?: KtpCardData | null;
   dawnReport?: DawnReport | null;
   onDismissDawnReport?: () => void;
   posLevel?: number;
@@ -106,6 +115,9 @@ export function StageHud({
   activePoll = null,
   activeTapWar = null,
   activeQuiz = null,
+  activeBoss = null,
+  activeTrial = null,
+  ktpCard = null,
   dawnReport = null,
   onDismissDawnReport,
   posLevel = 0,
@@ -402,6 +414,130 @@ export function StageHud({
           </div>
         )}
 
+        {/* Boss Battle Malam HP bar card */}
+        {activeBoss && !dawnReport && (
+          <div
+            data-testid="boss-battle-card"
+            className={`rounded-xl border px-3 py-2 shadow-xl ${
+              activeBoss.resolved
+                ? activeBoss.won
+                  ? 'border-emerald-400/70 bg-[#0b2a22]/94'
+                  : 'border-rose-400/70 bg-[#321218]/94'
+                : 'border-rose-400/75 bg-[#200f18]/94'
+            }`}
+          >
+            <div className="mb-1 flex items-center justify-between gap-2 text-[10.5px] font-black tracking-wide uppercase">
+              <span className="flex items-center gap-1.5 truncate text-rose-200">
+                <Skull className="h-3.5 w-3.5 shrink-0 text-rose-300" aria-hidden="true" />
+                <span className="truncate">{activeBoss.name}</span>
+              </span>
+              <span className="font-mono-num shrink-0 text-amber-200">
+                {activeBoss.resolved
+                  ? activeBoss.won
+                    ? 'KALAH! +25%'
+                    : 'KABUR!'
+                  : `${activeBoss.hp}/${activeBoss.maxHp} HP`}
+              </span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded-full border border-white/15 bg-slate-950/90 p-[1px]">
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${
+                  activeBoss.won
+                    ? 'bg-emerald-400'
+                    : activeBoss.kind === 'penunggu_pohon'
+                      ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                      : 'bg-gradient-to-r from-rose-500 to-amber-400'
+                }`}
+                style={{
+                  width: `${Math.max(0, Math.min(100, Math.round((activeBoss.hp / Math.max(1, activeBoss.maxHp)) * 100)))}%`,
+                }}
+              />
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-2 text-[9.5px] text-rose-100/90">
+              <span className="truncate">
+                {activeBoss.resolved && activeBoss.won && activeBoss.topAttacker
+                  ? `MVP: ${activeBoss.topAttacker} (+100 koin)`
+                  : 'Tap layar / Gift / komen "serang"!'}
+              </span>
+              {activeBoss.topAttacker && !activeBoss.resolved && (
+                <span className="shrink-0 font-semibold text-amber-200">
+                  Top: {activeBoss.topAttacker}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Sidang Warga Bandel 3-way verdict card */}
+        {activeTrial && !dawnReport && (
+          <div
+            data-testid="trial-card"
+            className={`rounded-xl border px-3 py-2 shadow-xl backdrop-blur-md ${
+              activeTrial.resolved
+                ? 'border-amber-300/75 bg-[#2a1d10]/94'
+                : 'border-amber-400/60 bg-slate-950/88'
+            }`}
+          >
+            <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-black tracking-wider uppercase">
+              <span className="flex items-center gap-1 truncate text-amber-200">
+                <Gavel className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                <span className="truncate">Sidang: {activeTrial.defendantName}</span>
+              </span>
+              <span className="font-mono-num shrink-0 text-emerald-200">
+                {activeTrial.resolved
+                  ? activeTrial.verdict === 'pushup'
+                    ? 'PUSH-UP!'
+                    : activeTrial.verdict === 'kopi'
+                      ? 'KOPI!'
+                      : 'BEBAS!'
+                  : 'LIVE'}
+              </span>
+            </div>
+            <div className="mb-1.5 truncate text-[9.5px] text-amber-100/85">
+              Perkara: {activeTrial.offense}
+            </div>
+            {(() => {
+              const total = Math.max(
+                1,
+                activeTrial.votes.pushup + activeTrial.votes.kopi + activeTrial.votes.bebas
+              );
+              const rows = [
+                { key: 'pushup' as const, label: '1. Push-Up', bar: 'bg-rose-400', txt: 'text-rose-200' },
+                { key: 'kopi' as const, label: '2. Kopi', bar: 'bg-amber-400', txt: 'text-amber-200' },
+                { key: 'bebas' as const, label: '3. Bebas', bar: 'bg-emerald-400', txt: 'text-emerald-200' },
+              ];
+              return (
+                <div className="grid grid-cols-3 gap-1 text-[9.5px]">
+                  {rows.map((r) => {
+                    const count = activeTrial.votes[r.key];
+                    const pct = Math.round((count / total) * 100);
+                    const isWinner = activeTrial.resolved && activeTrial.verdict === r.key;
+                    return (
+                      <div
+                        key={r.key}
+                        className={`overflow-hidden rounded-md px-1.5 py-1 ${
+                          isWinner ? 'bg-amber-500/30 ring-1 ring-amber-300' : 'bg-slate-900/90'
+                        }`}
+                      >
+                        <div className={`flex justify-between gap-1 font-semibold ${r.txt}`}>
+                          <span className="truncate">{r.label}</span>
+                          <span className="font-mono-num">{count}</span>
+                        </div>
+                        <div className="mt-0.5 h-1 rounded-full bg-slate-800">
+                          <div
+                            className={`h-full rounded-full transition-all duration-200 ${r.bar}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
         {/* Live Quiz / Tebak Receh Ronda card */}
         {activeQuiz && !dawnReport && (
           <div
@@ -562,6 +698,85 @@ export function StageHud({
               </li>
             ))}
           </ol>
+        </div>
+      )}
+
+      {/* Funny Mini e-KTP inspection overlay card */}
+      {ktpCard && !dawnReport && !hallOfFameOpen && (
+        <div
+          data-testid="ktp-card"
+          className={`pointer-events-none absolute left-3 z-20 w-[238px] overflow-hidden rounded-xl border text-slate-900 shadow-[0_12px_28px_rgba(0,0,0,0.55)] ${
+            ktpCard.isVip ? 'border-amber-400 bg-[#fff8dc]' : 'border-sky-400/80 bg-[#e4f2fb]'
+          } ${
+            ttsState && (ttsState.status === 'speaking' || ttsState.status === 'loading')
+              ? tickerText.trim()
+                ? obsMode
+                  ? 'bottom-24'
+                  : 'bottom-28'
+                : obsMode
+                  ? 'bottom-20'
+                  : 'bottom-24'
+              : tickerText.trim()
+                ? obsMode
+                  ? 'bottom-12'
+                  : 'bottom-[68px]'
+                : obsMode
+                  ? 'bottom-10'
+                  : 'bottom-14'
+          }`}
+        >
+          <div
+            className={`flex items-center justify-between px-2.5 py-1 text-[9px] font-black tracking-wider uppercase ${
+              ktpCard.isVip ? 'bg-amber-500 text-slate-950' : 'bg-sky-700 text-white'
+            }`}
+          >
+            <span className="flex items-center gap-1">
+              <IdCard className="h-3 w-3" aria-hidden="true" />
+              <span>KTP RT 04 · GRIYA ASRI</span>
+            </span>
+            <span className="font-mono-num">
+              {ktpCard.isVip ? 'VIP' : `#${ktpCard.visitCount}`}
+            </span>
+          </div>
+          <div className="flex gap-2 p-2">
+            <div className="flex h-11 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-400/70 bg-sky-200 text-base font-black text-sky-900">
+              {ktpCard.avatarUrl ? (
+                <img
+                  src={ktpCard.avatarUrl}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                (ktpCard.nickname || ktpCard.username).slice(0, 1).toUpperCase()
+              )}
+            </div>
+            <div className="min-w-0 flex-1 text-[9px] leading-tight">
+              <div className="font-mono-num truncate text-[8.5px] font-bold text-slate-600">
+                NIK: {ktpCard.nik}
+              </div>
+              <div className="truncate text-[10.5px] font-extrabold text-slate-950">
+                {ktpCard.nickname}
+              </div>
+              <div className="truncate text-slate-700">{ktpCard.pekerjaan}</div>
+              <div className="truncate text-slate-600">{ktpCard.alamat}</div>
+            </div>
+          </div>
+          <div className="flex items-center justify-between border-t border-slate-900/10 bg-white/65 px-2 py-0.5 text-[8.5px] font-bold">
+            <span className={ktpCard.isWarning ? 'text-rose-700' : 'text-emerald-700'}>
+              {ktpCard.statusLabel}
+            </span>
+            {ktpCard.rank ? (
+              <span
+                data-testid="ktp-rank-badge"
+                className={`rounded px-1.5 py-0.5 text-[8px] font-extrabold uppercase ${ktpCard.rank.colorClass}`}
+              >
+                {ktpCard.rank.label}
+              </span>
+            ) : (
+              <span className="text-slate-700">Kunjungan ke-{ktpCard.visitCount}</span>
+            )}
+          </div>
         </div>
       )}
 

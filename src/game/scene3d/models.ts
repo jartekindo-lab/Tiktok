@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ResidentOutfit } from '../types';
+import type { BossKind, ResidentOutfit } from '../types';
 import type { RondaTextures } from './textures';
 
 const SHADOW_MAT_BASE = {
@@ -1080,6 +1080,9 @@ export interface ResidentRig {
   armR: THREE.Group;
   umbrella: THREE.Group;
   vipCrown: THREE.Group;
+  rankSling: THREE.Group;
+  rankPeci: THREE.Group;
+  rankAura: THREE.Mesh;
 }
 
 export function buildResident3D(
@@ -1394,8 +1397,61 @@ export function buildResident3D(
   vipCrown.visible = false;
   body.add(vipCrown);
 
+  // Rank accessories: Anak Kos sling bag + lanyard, Pak RT peci + badge, Sultan ground aura ring
+  const rankSling = new THREE.Group();
+  const strap = new THREE.Mesh(
+    new THREE.TorusGeometry(0.24, 0.018, 6, 16, Math.PI * 1.15),
+    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.55 })
+  );
+  strap.position.set(0, 0.36, 0.01);
+  strap.rotation.set(0.22, 0.45, Math.PI * 0.72);
+  const bag = new THREE.Mesh(
+    createBeveledBoxGeo(0.18, 0.22, 0.07, 0.02, 0.008),
+    new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.65 })
+  );
+  bag.position.set(0.2, 0.14, 0.1);
+  rankSling.add(strap, bag);
+  rankSling.visible = false;
+  body.add(rankSling);
+
+  const rankPeci = new THREE.Group();
+  const rtPeciMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.215, 0.225, 0.165, 16),
+    new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.78 })
+  );
+  rtPeciMesh.position.y = 1.16;
+  const rtTrim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.22, 0.014, 6, 18),
+    new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.4, roughness: 0.3 })
+  );
+  rtTrim.rotation.x = Math.PI / 2;
+  rtTrim.position.y = 1.1;
+  const rtBadge = new THREE.Mesh(
+    new THREE.CircleGeometry(0.055, 12),
+    new THREE.MeshBasicMaterial({ color: 0x34d399 })
+  );
+  rtBadge.position.set(0.12, 0.44, 0.185);
+  rankPeci.add(rtPeciMesh, rtTrim, rtBadge);
+  rankPeci.visible = false;
+  body.add(rankPeci);
+
+  const rankAura = new THREE.Mesh(
+    new THREE.RingGeometry(0.36, 0.56, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  rankAura.rotation.x = -Math.PI / 2;
+  rankAura.position.y = 0.035;
+  rankAura.visible = false;
+  group.add(rankAura);
+
   group.add(body);
-  return { group, body, legL, legR, shinL, shinR, armL, armR, umbrella, vipCrown };
+  return { group, body, legL, legR, shinL, shinR, armL, armR, umbrella, vipCrown, rankSling, rankPeci, rankAura };
 }
 
 export interface NasgorCartRig {
@@ -1403,23 +1459,32 @@ export interface NasgorCartRig {
   wheels: THREE.Mesh[];
 }
 
-export function buildNasgorCart3D(textures: RondaTextures, castShadow: boolean): NasgorCartRig {
+export function buildNasgorCart3D(
+  textures: RondaTextures,
+  castShadow: boolean,
+  variant: 'nasgor' | 'bakso' = 'nasgor'
+): NasgorCartRig {
+  const isBakso = variant === 'bakso';
   const group = new THREE.Group();
   group.add(createContactShadow(textures.contactShadowMap, 1.4));
 
-  const blueMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.55, metalness: 0.1 });
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: isBakso ? 0x047857 : 0x0369a1,
+    roughness: 0.55,
+    metalness: 0.1,
+  });
   const woodFrameMat = new THREE.MeshStandardMaterial({
     map: textures.woodMap,
-    color: 0xb45309,
+    color: isBakso ? 0x991b1b : 0xb45309,
     roughness: 0.76,
   });
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.22, metalness: 0.85 });
   const lpgMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.38, metalness: 0.25 });
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xfef3c7,
-    emissive: 0xfbbf24,
-    emissiveIntensity: 0.55,
+    color: isBakso ? 0xecfdf5 : 0xfef3c7,
+    emissive: isBakso ? 0x34d399 : 0xfbbf24,
+    emissiveIntensity: 0.52,
     transparent: true,
     opacity: 0.84,
     roughness: 0.12,
@@ -1427,7 +1492,7 @@ export function buildNasgorCart3D(textures: RondaTextures, castShadow: boolean):
   });
 
   // Cart base box + lower gas tank rack
-  const cartBody = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.9, 1.02), blueMat);
+  const cartBody = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.9, 1.02), bodyMat);
   cartBody.position.y = 0.85;
   cartBody.castShadow = castShadow;
   group.add(cartBody);
@@ -1439,9 +1504,34 @@ export function buildNasgorCart3D(textures: RondaTextures, castShadow: boolean):
   lpgCollar.position.set(0.95, 0.78, 0.32);
   group.add(lpgBody, lpgCollar);
 
-  // Sign panel front
+  // Sign panel front (dynamic canvas for Bakso Malang, existing texture for Nasgor)
+  let signMap: THREE.Texture = textures.nasgorSignMap;
+  if (isBakso && typeof document !== 'undefined') {
+    const can = document.createElement('canvas');
+    can.width = 512;
+    can.height = 192;
+    const ctx = can.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#065f46';
+      ctx.fillRect(0, 0, can.width, can.height);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(10, 10, can.width - 20, can.height - 20);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 54px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BAKSO MALANG', can.width / 2, 74);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText('KUAH PANAS · TING-TING', can.width / 2, 134);
+    }
+    const tex = new THREE.CanvasTexture(can);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    signMap = tex;
+  }
   const signMat = new THREE.MeshStandardMaterial({
-    map: textures.nasgorSignMap,
+    map: signMap,
     color: 0xffffff,
     roughness: 0.48,
   });
@@ -1468,18 +1558,27 @@ export function buildNasgorCart3D(textures: RondaTextures, castShadow: boolean):
   cartBulb.position.set(0.2, 1.92, 0);
   group.add(cartBulb);
 
-  // Wok & exhaust stove on side
-  const wok = new THREE.Mesh(
-    new THREE.SphereGeometry(0.28, 12, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
-    new THREE.MeshStandardMaterial({
-      color: 0x111827,
-      roughness: 0.35,
-      metalness: 0.7,
-      side: THREE.DoubleSide,
-    })
-  );
-  wok.position.set(-0.62, 1.48, 0.32);
-  group.add(wok);
+  // Wok (nasgor) or stainless steel broth kettle dandang (bakso)
+  if (isBakso) {
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.22, metalness: 0.86 });
+    const dandang = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.38, 14), steelMat);
+    dandang.position.set(-0.62, 1.5, 0.28);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 14), steelMat);
+    lid.position.set(-0.62, 1.71, 0.28);
+    group.add(dandang, lid);
+  } else {
+    const wok = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 12, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+      new THREE.MeshStandardMaterial({
+        color: 0x111827,
+        roughness: 0.35,
+        metalness: 0.7,
+        side: THREE.DoubleSide,
+      })
+    );
+    wok.position.set(-0.62, 1.48, 0.32);
+    group.add(wok);
+  }
 
   // Spoked bicycle wheels
   const wheels: THREE.Mesh[] = [];
@@ -1498,12 +1597,12 @@ export function buildNasgorCart3D(textures: RondaTextures, castShadow: boolean):
     wheels.push(wheel);
   }
 
-  // Abang Nasgor vendor behind cart
+  // Vendor behind cart
   const vendor = new THREE.Group();
   vendor.position.set(1.42, 0, 0);
   const vTorso = new THREE.Mesh(
     new THREE.CapsuleGeometry(0.22, 0.34, 6, 12),
-    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.72 })
+    new THREE.MeshStandardMaterial({ color: isBakso ? 0xdc2626 : 0x0284c7, roughness: 0.72 })
   );
   vTorso.position.y = 0.84;
   vTorso.castShadow = castShadow;
@@ -2617,6 +2716,317 @@ export function buildRtBoard3D(textures: RondaTextures, castShadow: boolean): Rt
   updateRtBoardCanvas(rig, 'Jaga Keamanan RT 04', 'Top Sultan: Pak RT Sultan', 'Malam Biasa');
   return rig;
 }
+
+export interface BossRig {
+  group: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  eyesMat: THREE.MeshBasicMaterial;
+  hitMats: THREE.MeshStandardMaterial[];
+  auraMeshes: THREE.Mesh[];
+  kind: BossKind;
+}
+
+export function buildBoss3D(
+  kind: BossKind,
+  textures: RondaTextures,
+  castShadow = true
+): BossRig {
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  const head = new THREE.Group();
+  const armL = new THREE.Group();
+  const armR = new THREE.Group();
+  const hitMats: THREE.MeshStandardMaterial[] = [];
+  const auraMeshes: THREE.Mesh[] = [];
+
+  const shadow = createContactShadow(textures.contactShadowMap, 1.15);
+  group.add(shadow);
+
+  if (kind === 'maling_jumbo') {
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.88,
+      map: textures.uniformWeaveMap,
+    });
+    const whiteStripeMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.9,
+      map: textures.uniformWeaveMap,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc9966b, roughness: 0.65 });
+    const maskMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.72 });
+    const sackMat = new THREE.MeshStandardMaterial({ color: 0xb08956, roughness: 0.95 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.86 });
+    const eyesMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    hitMats.push(stripeMat, whiteStripeMat, skinMat, bandMat, sackMat);
+
+    // Legs
+    const legGeo = new THREE.CapsuleGeometry(0.18, 0.42, 6, 10);
+    const legL = new THREE.Mesh(legGeo, stripeMat);
+    legL.position.set(-0.24, 0.42, 0);
+    legL.castShadow = castShadow;
+    const legR = legL.clone();
+    legR.position.x = 0.24;
+    const bootGeo = new THREE.BoxGeometry(0.28, 0.16, 0.4);
+    const bootL = new THREE.Mesh(bootGeo, maskMat);
+    bootL.position.set(-0.24, 0.08, 0.06);
+    const bootR = bootL.clone();
+    bootR.position.x = 0.24;
+    group.add(legL, legR, bootL, bootR);
+
+    // Big barrel torso with striped shirt bands
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.56, 0.96, 14), stripeMat);
+    torso.position.set(0, 1.18, 0);
+    torso.castShadow = castShadow;
+    body.add(torso);
+    for (let i = 0; i < 3; i++) {
+      const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.52 + i * 0.014, 0.53 + i * 0.014, 0.14, 14),
+        whiteStripeMat
+      );
+      band.position.set(0, 0.92 + i * 0.26, 0);
+      body.add(band);
+    }
+
+    // Giant burlap loot sack over back shoulder
+    const sack = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 10), sackMat);
+    sack.scale.set(0.95, 1.12, 0.85);
+    sack.position.set(-0.18, 1.62, -0.44);
+    sack.castShadow = castShadow;
+    body.add(sack);
+    const knot = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.26, 8), sackMat);
+    knot.position.set(-0.18, 2.22, -0.42);
+    knot.rotation.z = 0.2;
+    body.add(knot);
+    // Peeking red chicken comb from sack
+    const combMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+    const comb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), combMat);
+    comb.position.set(-0.02, 2.15, -0.2);
+    body.add(comb);
+
+    // Head + mask + red bandit headband
+    head.position.set(0, 1.92, 0.05);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.35, 14, 12), skinMat);
+    skull.scale.set(1.04, 0.98, 0.96);
+    skull.castShadow = castShadow;
+    head.add(skull);
+
+    const mask = new THREE.Mesh(new THREE.CylinderGeometry(0.365, 0.365, 0.18, 14), maskMat);
+    mask.position.set(0, 0.04, 0.04);
+    head.add(mask);
+
+    const eyeGeo = new THREE.SphereGeometry(0.06, 8, 8);
+    const eyeL = new THREE.Mesh(eyeGeo, eyesMat);
+    eyeL.position.set(-0.12, 0.04, 0.34);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.12;
+    head.add(eyeL, eyeR);
+
+    const browGeo = new THREE.BoxGeometry(0.16, 0.04, 0.05);
+    const browL = new THREE.Mesh(browGeo, maskMat);
+    browL.position.set(-0.12, 0.12, 0.34);
+    browL.rotation.z = -0.28;
+    const browR = browL.clone();
+    browR.position.x = 0.12;
+    browR.rotation.z = 0.28;
+    head.add(browL, browR);
+
+    const headband = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.055, 8, 16), bandMat);
+    headband.rotation.x = Math.PI / 2 - 0.12;
+    headband.position.set(0, 0.18, 0);
+    head.add(headband);
+    body.add(head);
+
+    // Arms
+    armL.position.set(-0.62, 1.52, 0);
+    const armMeshL = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.54, 6, 8), stripeMat);
+    armMeshL.position.set(0, -0.32, 0);
+    armMeshL.castShadow = castShadow;
+    const fistL = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), skinMat);
+    fistL.position.set(0, -0.62, 0);
+    armL.add(armMeshL, fistL);
+
+    armR.position.set(0.62, 1.52, 0);
+    const armMeshR = armMeshL.clone();
+    const fistR = fistL.clone();
+    const club = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.045, 1.15, 8), woodMat);
+    club.position.set(0.06, -0.58, 0.35);
+    club.rotation.x = Math.PI / 2 - 0.35;
+    club.castShadow = castShadow;
+    armR.add(armMeshR, fistR, club);
+    body.add(armL, armR);
+
+    // Glowing warning ring at feet
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.12, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.68,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    group.add(ring);
+    auraMeshes.push(ring);
+
+    group.add(body);
+    return { group, body, head, armL, armR, eyesMat, hitMats, auraMeshes, kind };
+  }
+
+  // Penunggu Pohon (towering glowing-eyed banyan spirit)
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x2a241e, roughness: 0.96 });
+  const mossMat = new THREE.MeshStandardMaterial({ color: 0x1e4d3a, roughness: 0.92 });
+  const voidMat = new THREE.MeshStandardMaterial({ color: 0x091311, roughness: 1.0 });
+  const veinMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+  const eyesMat = new THREE.MeshBasicMaterial({ color: 0x6ee7b7 });
+  hitMats.push(barkMat, mossMat);
+
+  // Twisted root base
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.72, 1.55, 10), barkMat);
+  trunk.position.set(0, 0.92, 0);
+  trunk.castShadow = castShadow;
+  body.add(trunk);
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    const root = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.68, 6), barkMat);
+    root.position.set(Math.cos(a) * 0.56, 0.25, Math.sin(a) * 0.56);
+    root.rotation.z = -Math.cos(a) * 0.45;
+    root.rotation.x = Math.sin(a) * 0.45;
+    body.add(root);
+  }
+
+  // Mossy shoulder mantle
+  const mantle = new THREE.Mesh(new THREE.DodecahedronGeometry(0.76, 0), mossMat);
+  mantle.scale.set(1.22, 0.62, 0.92);
+  mantle.position.set(0, 1.62, 0);
+  mantle.castShadow = castShadow;
+  body.add(mantle);
+
+  // Glowing emerald chest core
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), veinMat);
+  core.position.set(0, 1.38, 0.48);
+  body.add(core);
+  auraMeshes.push(core);
+
+  // Spirit Head with hollow dark face & glowing jade eyes + branch horns
+  head.position.set(0, 2.18, 0.06);
+  const crownBase = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), barkMat);
+  crownBase.scale.set(1.0, 1.12, 0.9);
+  crownBase.castShadow = castShadow;
+  head.add(crownBase);
+
+  const faceHollow = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), voidMat);
+  faceHollow.scale.set(1.0, 1.1, 0.45);
+  faceHollow.position.set(0, 0.02, 0.36);
+  head.add(faceHollow);
+
+  const eyeGeo = new THREE.SphereGeometry(0.065, 8, 8);
+  const eyeL = new THREE.Mesh(eyeGeo, eyesMat);
+  eyeL.position.set(-0.11, 0.08, 0.45);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.11;
+  head.add(eyeL, eyeR);
+
+  // Antler-like banyan branches
+  const hornGeo = new THREE.CylinderGeometry(0.03, 0.08, 0.72, 6);
+  const hornL = new THREE.Mesh(hornGeo, barkMat);
+  hornL.position.set(-0.34, 0.44, 0);
+  hornL.rotation.z = 0.55;
+  const hornR = hornL.clone();
+  hornR.position.x = 0.34;
+  hornR.rotation.z = -0.55;
+  head.add(hornL, hornR);
+
+  const foliageCap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), mossMat);
+  foliageCap.scale.set(1.3, 0.5, 0.95);
+  foliageCap.position.set(0, 0.55, -0.06);
+  head.add(foliageCap);
+  body.add(head);
+
+  // Long vine/branch arms
+  armL.position.set(-0.74, 1.56, 0);
+  const vineL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.07, 1.12, 7), barkMat);
+  vineL.position.set(-0.1, -0.45, 0.1);
+  vineL.rotation.z = 0.16;
+  vineL.castShadow = castShadow;
+  armL.add(vineL);
+
+  armR.position.set(0.74, 1.56, 0);
+  const vineR = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.07, 1.12, 7), barkMat);
+  vineR.position.set(0.1, -0.45, 0.1);
+  vineR.rotation.z = -0.16;
+  vineR.castShadow = castShadow;
+  armR.add(vineR);
+  body.add(armL, armR);
+
+  // Floating spirit wisps + ground ring
+  const wispGeo = new THREE.SphereGeometry(0.09, 8, 8);
+  for (let i = 0; i < 3; i++) {
+    const wisp = new THREE.Mesh(wispGeo, eyesMat);
+    const a = (i / 3) * Math.PI * 2;
+    wisp.position.set(Math.cos(a) * 0.95, 1.2 + i * 0.35, Math.sin(a) * 0.95);
+    group.add(wisp);
+    auraMeshes.push(wisp);
+  }
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.95, 1.14, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.65,
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.04;
+  group.add(ring);
+  auraMeshes.push(ring);
+
+  group.add(body);
+  return { group, body, head, armL, armR, eyesMat, hitMats, auraMeshes, kind };
+}
+
+export function buildLightningBolt3D(): THREE.Group {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.5,
+  });
+  const pts: Array<[number, number, number]> = [
+    [0.0, 9.8, 0],
+    [-0.55, 7.6, 0.1],
+    [0.42, 5.8, -0.1],
+    [-0.48, 3.8, 0.05],
+    [0.25, 2.1, -0.05],
+    [-0.18, 0.4, 0],
+  ];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = new THREE.Vector3(...pts[i]);
+    const b = new THREE.Vector3(...pts[i + 1]);
+    const dir = b.clone().sub(a);
+    const len = dir.length();
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.035, len, 6), mat);
+    const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.11, len, 6), glowMat);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    core.position.copy(mid);
+    halo.position.copy(mid);
+    core.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    halo.quaternion.copy(core.quaternion);
+    group.add(core, halo);
+  }
+  group.visible = false;
+  return group;
+}
+
 
 
 

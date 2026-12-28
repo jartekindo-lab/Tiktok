@@ -7,6 +7,7 @@ class RondaSoundEngine {
   private activeLoops: number[] = [];
   private ambienceWanted = false;
   private ambienceVolume = 0.35;
+  private ducked = false;
   private raining = false;
   private ambienceMasterGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
@@ -53,16 +54,22 @@ class RondaSoundEngine {
   setAmbienceVolume(vol: number): void {
     this.ambienceVolume = Math.max(0, Math.min(1, vol));
     if (this.ambienceMasterGain && this.ctx) {
-      this.ambienceMasterGain.gain.setTargetAtTime(
-        this.ambienceVolume,
-        this.ctx.currentTime,
-        0.12
-      );
+      const target = this.ambienceVolume * (this.ducked ? 0.28 : 1.0);
+      this.ambienceMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.12);
     }
     if (this.ambienceVolume <= 0.001) {
       this.teardownAmbienceNodes();
     } else if (this.ambienceWanted && !this.muted && !this.ambienceMasterGain) {
       this.startAmbience();
+    }
+  }
+
+  setDucked(ducked: boolean): void {
+    if (this.ducked === ducked) return;
+    this.ducked = ducked;
+    if (this.ambienceMasterGain && this.ctx) {
+      const target = this.ambienceVolume * (this.ducked ? 0.28 : 1.0);
+      this.ambienceMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, ducked ? 0.08 : 0.28);
     }
   }
 
@@ -168,7 +175,10 @@ class RondaSoundEngine {
     }
 
     const master = ctx.createGain();
-    master.gain.setValueAtTime(this.ambienceVolume, ctx.currentTime);
+    master.gain.setValueAtTime(
+      this.ambienceVolume * (this.ducked ? 0.28 : 1.0),
+      ctx.currentTime
+    );
     master.connect(ctx.destination);
     this.ambienceMasterGain = master;
 
@@ -861,7 +871,147 @@ class RondaSoundEngine {
       case 'kokok':
         this.playRoosterCrow();
         break;
+      case 'dehem':
+        this.playClearThroat();
+        break;
+      case 'tingting':
+        this.playTingTing();
+        break;
+      case 'tektek':
+        this.playTekTek();
+        break;
+      case 'tepuk':
+        this.playApplause();
+        break;
     }
+  }
+
+  // Playful Indonesian guard "ehem!" clear-throat reaction cue
+  playClearThroat(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.16].forEach((off, idx) => {
+      const t = now + off;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(idx === 0 ? 155 : 190, t);
+      osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 132 : 165, t + 0.11);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(idx === 0 ? 520 : 660, t);
+      filter.Q.setValueAtTime(2.6, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    });
+  }
+
+  // Iconic metallic "ting-ting!" spoon-on-bowl chime for Tukang Bakso
+  playTingTing(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const offsets = [0, 0.24, 0.62, 0.86, 1.24];
+    offsets.forEach((off, idx) => {
+      const t = now + off;
+      const freq = idx % 2 === 0 ? 2360 : 2720;
+      const osc = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      overtone.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      overtone.frequency.setValueAtTime(freq * 2.02, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
+      osc.connect(gain);
+      overtone.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      overtone.start(t);
+      osc.stop(t + 0.24);
+      overtone.stop(t + 0.24);
+    });
+  }
+
+  // Short celebratory applause burst
+  playApplause(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 9; i++) {
+      const t = now + i * 0.095 + Math.random() * 0.03;
+      const src = ctx.createBufferSource();
+      src.buffer = this.createNoiseBuffer(ctx, 0.08);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1150 + Math.random() * 750, t);
+      filter.Q.setValueAtTime(1.5, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.12, t + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t);
+      src.stop(t + 0.075);
+    }
+  }
+  playBossRoar(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.65);
+    osc2.frequency.setValueAtTime(92, now);
+    osc2.frequency.exponentialRampToValueAtTime(38, now + 0.65);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(520, now);
+    filter.frequency.exponentialRampToValueAtTime(140, now + 0.65);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    osc.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.74);
+    osc2.stop(now + 0.74);
+  }
+
+  playBossHit(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240 + Math.random() * 60, now);
+    osc.frequency.exponentialRampToValueAtTime(70, now + 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
   }
 }
 

@@ -1,11 +1,16 @@
 import { censorProfanity } from './rules';
+import { computeSocialWelcomeLine } from './rules';
 import type {
+  BossBattleState,
   ChatCommandKind,
   DawnReport,
+  DuetLine,
   LivePoll,
   LiveQuizState,
   TapWarState,
   TikTokGameEvent,
+  TrialState,
+  VendorCartKind,
 } from './types';
 
 export type TtsEngineMode = 'gemini' | 'browser';
@@ -340,7 +345,8 @@ export function buildComboTtsItem(count: number, triggerUser: string): TtsQueueI
 export function buildGuardReplyTtsItem(
   replyText: string,
   guardName = 'Pak Satpam',
-  targetNickname = 'warga'
+  targetNickname = 'warga',
+  isVip = false
 ): TtsQueueItem | null {
   const clean = sanitizeForSpeech(replyText, MAX_TTS_TEXT_LENGTH);
   if (!clean) return null;
@@ -349,13 +355,151 @@ export function buildGuardReplyTtsItem(
   return {
     id: `tts-reply-${Date.now()}-${Math.floor(Math.random() * 999)}`,
     text: clean,
-    speakerLabel: `${label} → ${target}`,
+    speakerLabel: isVip ? `VIP ${label} → ${target}` : `${label} → ${target}`,
     voice: 'Charon',
-    style: 'Warm, witty, friendly Indonesian neighborhood security guard replying live to a viewer comment',
-    priority: 'normal',
-    delayMs: 100,
+    style: isVip
+      ? 'Extra enthusiastic, respectful, warm Indonesian security guard honoring a top VIP supporter live'
+      : 'Warm, witty, friendly Indonesian neighborhood security guard replying live to a viewer comment',
+    priority: isVip ? 'high' : 'normal',
+    delayMs: isVip ? 60 : 100,
     rate: 1.04,
-    pitch: 0.94,
+    pitch: isVip ? 0.98 : 0.94,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildDuetLineTtsItem(
+  line: DuetLine,
+  guardName = 'Pak Satpam',
+  exchangeId = 'duet'
+): TtsQueueItem | null {
+  const clean = sanitizeForSpeech(line.text, MAX_TTS_TEXT_LENGTH);
+  if (!clean) return null;
+  const isHansip = line.speaker === 'hansip';
+  return {
+    id: `tts-${exchangeId}-${line.speaker}-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    text: clean,
+    speakerLabel: isHansip ? 'Bang Hansip' : sanitizeForSpeech(guardName, 20) || 'Pak Satpam',
+    voice: isHansip ? 'Puck' : 'Charon',
+    style: isHansip
+      ? 'Playful, energetic, witty Indonesian village watchman chatting with his senior guard'
+      : 'Warm, calm, humorous Indonesian senior neighborhood security guard bantering with his partner',
+    priority: 'normal',
+    delayMs: isHansip ? 240 : 140,
+    rate: isHansip ? 1.06 : 1.0,
+    pitch: isHansip ? 1.06 : 0.93,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildSocialWelcomeTtsItem(
+  type: 'follow' | 'share' | 'join',
+  nickname: string,
+  guardName = 'Pak Satpam',
+  visitCount = 1
+): TtsQueueItem | null {
+  const text = computeSocialWelcomeLine(type, nickname, guardName, visitCount);
+  const clean = sanitizeForSpeech(text, MAX_TTS_TEXT_LENGTH);
+  if (!clean) return null;
+  return {
+    id: `tts-social-${type}-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    text: clean,
+    speakerLabel: sanitizeForSpeech(guardName, 20) || 'Pak Satpam',
+    voice: 'Charon',
+    style: 'Warm, hospitable Indonesian night guard greeting live viewers with enthusiasm',
+    priority: type === 'join' ? 'low' : 'normal',
+    delayMs: 110,
+    rate: 1.04,
+    pitch: 0.95,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildBossAnnouncementTtsItem(
+  boss: BossBattleState,
+  phase: 'start' | 'win' | 'lose'
+): TtsQueueItem {
+  let text = '';
+  if (phase === 'start') {
+    text = `Siaga satu warga! ${boss.name} muncul di depan portal! Ayo tap layar, kirim gift, atau komen serang sebelum waktu habis!`;
+  } else if (phase === 'win') {
+    const hero = boss.topAttacker ? ` Pahlawan terbaik ${sanitizeForSpeech(boss.topAttacker, 22)} dapat bonus seratus koin!` : '';
+    text = `Luar biasa warga! ${boss.name} berhasil dikalahkan! Energi portal naik dua puluh lima persen!${hero}`;
+  } else {
+    text = `Waduh ${boss.name} keburu kabur nih! Lain kali kita kompak tap layar lebih kencang ya!`;
+  }
+  return {
+    id: `tts-boss-${phase}-${boss.id}-${Date.now()}`,
+    text: sanitizeForSpeech(text, MAX_TTS_TEXT_LENGTH),
+    speakerLabel: phase === 'win' ? 'MENANG!' : phase === 'start' ? 'BOSS!' : 'Pos Ronda',
+    voice: phase === 'lose' ? 'Charon' : 'Fenrir',
+    style:
+      phase === 'win'
+        ? 'Triumphant, ecstatic Indonesian security guard celebrating a huge community victory'
+        : phase === 'start'
+          ? 'Dramatic, urgent, playful Indonesian neighborhood megaphone boss battle warning'
+          : 'Lighthearted, playful Indonesian guard sighing comically as the boss escapes',
+    priority: 'high',
+    delayMs: 120,
+    rate: phase === 'start' ? 1.08 : 1.03,
+    pitch: phase === 'win' ? 1.06 : phase === 'start' ? 1.04 : 0.92,
+    createdAt: Date.now(),
+  };
+}
+
+export function normalizeTtsCachePhrase(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildTrialAnnouncementTtsItem(
+  trial: TrialState,
+  phase: 'start' | 'verdict'
+): TtsQueueItem {
+  const defendant = sanitizeForSpeech(trial.defendantName, 22) || 'warga';
+  let text = '';
+  if (phase === 'start') {
+    text = `Sidang warga dimulai! Terdakwa ${defendant}. Ketik satu untuk push up, dua minum kopi pahit, atau tiga bebasin!`;
+  } else {
+    const verdictText =
+      trial.verdict === 'pushup'
+        ? 'push up di depan pos'
+        : trial.verdict === 'kopi'
+          ? 'minum kopi pahit segelas penuh'
+          : 'dibebaskan dengan syarat ucap salam';
+    text = `Tok tok tok! Palu diketok! ${defendant} dihukum ${verdictText}!`;
+  }
+  return {
+    id: `tts-trial-${phase}-${trial.id}-${Date.now()}`,
+    text: sanitizeForSpeech(text, MAX_TTS_TEXT_LENGTH),
+    speakerLabel: phase === 'start' ? 'SIDANG RT' : 'KETOK PALU!',
+    voice: 'Fenrir',
+    style: 'Funny, dramatic Indonesian neighborhood judge announcing a playful trial live on stream',
+    priority: 'high',
+    delayMs: 120,
+    rate: 1.06,
+    pitch: 0.98,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildVendorPassTtsItem(kind: VendorCartKind): TtsQueueItem {
+  const isBakso = kind === 'bakso';
+  return {
+    id: `tts-vendor-${kind}-${Date.now()}`,
+    text: isBakso
+      ? 'Ting ting! Bakso Malang kuah panas lewat depan pos ronda! Monggo merapat warga!'
+      : 'Tek tek! Nasi goreng spesial lewat depan portal! Pedas manis siap bungkus!',
+    speakerLabel: isBakso ? 'Abang Bakso' : 'Bang Nasgor',
+    voice: 'Puck',
+    style: 'Cheerful, iconic Indonesian night street food vendor calling out happily to neighbors',
+    priority: 'normal',
+    delayMs: 260,
+    rate: 1.06,
+    pitch: isBakso ? 1.06 : 1.02,
     createdAt: Date.now(),
   };
 }

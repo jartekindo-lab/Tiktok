@@ -16,6 +16,7 @@ import { ttsEngine, type TtsStatusSnapshot } from './game/tts';
 import type { TtsEngineMode, TtsVoice } from './game/ttsScripts';
 import type {
   ClientSimulatePayload,
+  KtpCardData,
   LivePresets,
   ServerGameSnapshot,
   ServerWsMessage,
@@ -59,6 +60,8 @@ const INITIAL_SNAPSHOT: ServerGameSnapshot = {
   activePoll: null,
   activeTapWar: null,
   activeQuiz: null,
+  activeBoss: null,
+  activeTrial: null,
   dawnReport: null,
   posLevel: 0,
   giftCombo: null,
@@ -130,12 +133,15 @@ export default function App() {
     subtitle: string;
     accent: 'amber' | 'rose' | 'emerald' | 'sky';
   } | null>(null);
+  const [ktpCard, setKtpCard] = useState<KtpCardData | null>(null);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const labelOverlayRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PosRonda3DEngine | null>(null);
   const seenEventsRef = useRef<Set<string>>(new Set());
   const bannerTimerRef = useRef<number | null>(null);
+  const ktpTimerRef = useRef<number | null>(null);
+  const duetTimerRef = useRef<number | null>(null);
   const bannerSeqRef = useRef(0);
   const guardSleepEndsAtRef = useRef(0);
   const guardAutoReplyRef = useRef(true);
@@ -186,7 +192,12 @@ export default function App() {
   }, [snapshot.presets.profanityFilter]);
 
   useEffect(() => {
+    ttsEngine.setSmartSave(snapshot.presets.ttsSmartSave !== false);
+  }, [snapshot.presets.ttsSmartSave]);
+
+  useEffect(() => {
     engineRef.current?.setTtsSpeaking(ttsState.status === 'speaking');
+    soundEngine.setDucked(ttsState.status === 'speaking' || ttsState.status === 'loading');
   }, [ttsState.status]);
 
   useEffect(() => {
@@ -212,6 +223,12 @@ export default function App() {
       engineRef.current = null;
       if (bannerTimerRef.current !== null) {
         window.clearTimeout(bannerTimerRef.current);
+      }
+      if (ktpTimerRef.current !== null) {
+        window.clearTimeout(ktpTimerRef.current);
+      }
+      if (duetTimerRef.current !== null) {
+        window.clearTimeout(duetTimerRef.current);
       }
     };
   }, [showBanner]);
@@ -248,15 +265,47 @@ export default function App() {
             if (addEventIdIfNew(seenEventsRef.current, msg.event.id, 300)) {
               engineRef.current?.handleEvent(msg.event);
               const ev = msg.event;
+
+              // Show funny Mini e-KTP inspection overlay card on resident comment/join
+              if (ev.ktpCard) {
+                setKtpCard(ev.ktpCard);
+                if (ktpTimerRef.current !== null) window.clearTimeout(ktpTimerRef.current);
+                ktpTimerRef.current = window.setTimeout(() => setKtpCard(null), 5200);
+              }
+
               const isChatCmd = ev.type === 'comment' && Boolean(parseChatCommand(ev.comment || ''));
-              if (ev.type === 'comment' && guardAutoReplyRef.current && !isChatCmd) {
+              const topSultanKey = (msg.snapshot.leaderboard[0]?.username || '').toLowerCase();
+              const userKey = (ev.username || ev.nickname || 'warga').toLowerCase();
+              const isVip = Boolean(ev.isVip) || (Boolean(topSultanKey) && topSultanKey === userKey);
+
+              if (ev.type === 'follow' || ev.type === 'share' || ev.type === 'join') {
+                const nick = ev.nickname || ev.username || 'warga';
+                const guardLabel = guardNameRef.current;
+                if (ev.type !== 'join' || (ev.visitCount || 1) > 1 || ttsEngine.isEnabled()) {
+                  ttsEngine.speakSocialWelcome(ev.type, nick, guardLabel, ev.visitCount || 1);
+                }
+                showBanner(
+                  ev.type === 'follow'
+                    ? `WARGA BARU: ${nick}`
+                    : ev.type === 'share'
+                      ? `TERIMA KASIH SHARE!`
+                      : `SELAMAT DATANG!`,
+                  ev.type === 'follow'
+                    ? 'Resmi follow Pos Ronda RT 04 (+2%)'
+                    : ev.type === 'share'
+                      ? `${nick} bagikan live ronda (+4%)`
+                      : `${nick} (kunjungan ke-${ev.visitCount || 1})`,
+                  ev.type === 'share' ? 'emerald' : 'sky'
+                );
+              } else if (ev.type === 'comment' && guardAutoReplyRef.current && !isChatCmd) {
                 const nowMs = Date.now();
-                const userKey = (ev.username || ev.nickname || 'warga').toLowerCase();
                 const lastUserMs = lastUserReplyAtRef.current.get(userKey) || 0;
+                const minGap = isVip ? 900 : 2200;
+                const userGap = isVip ? 2500 : 6000;
                 const canReply =
                   ttsEngine.isEnabled() &&
-                  nowMs - lastGuardReplyAtRef.current >= 2200 &&
-                  nowMs - lastUserMs >= 6000;
+                  nowMs - lastGuardReplyAtRef.current >= minGap &&
+                  nowMs - lastUserMs >= userGap;
                 if (canReply) {
                   lastGuardReplyAtRef.current = nowMs;
                   lastUserReplyAtRef.current.set(userKey, nowMs);
@@ -268,6 +317,7 @@ export default function App() {
                     body: JSON.stringify({
                       nickname: nick,
                       comment: ev.comment || 'Assalamualaikum pak',
+                      isVip,
                     }),
                   })
                     .then((r) => r.json())
@@ -279,14 +329,14 @@ export default function App() {
                               guardName: guardLabel,
                             });
                       engineRef.current?.setGuardSpeech(replyText, 5.2);
-                      ttsEngine.speakGuardReply(replyText, guardLabel, nick);
+                      ttsEngine.speakGuardReply(replyText, guardLabel, nick, isVip);
                     })
                     .catch(() => {
                       const fallback = buildGuardCommentReply(ev.comment || '', nick, {
                         guardName: guardLabel,
                       });
                       engineRef.current?.setGuardSpeech(fallback, 5.2);
-                      ttsEngine.speakGuardReply(fallback, guardLabel, nick);
+                      ttsEngine.speakGuardReply(fallback, guardLabel, nick, isVip);
                     });
                 }
               } else if (!isChatCmd) {
@@ -338,10 +388,83 @@ export default function App() {
                 msg.quiz.winnerName ? 'emerald' : 'amber'
               );
             }
+          } else if (msg.type === 'boss:updated') {
+            setSnapshot((prev) => {
+              const prevBoss = prev.activeBoss;
+              if (msg.boss && (!prevBoss || prevBoss.id !== msg.boss.id) && !msg.boss.resolved) {
+                ttsEngine.speakBossAnnouncement(msg.boss, 'start');
+                showBanner(`BOSS: ${msg.boss.name.toUpperCase()}!`, 'Tap layar, gift, atau komen "serang"!', 'rose');
+              } else if (msg.boss?.resolved && (!prevBoss || !prevBoss.resolved)) {
+                ttsEngine.speakBossAnnouncement(msg.boss, msg.boss.won ? 'win' : 'lose');
+                showBanner(
+                  msg.boss.won ? 'BOSS DIKALAHKAN!' : 'BOSS KABUR!',
+                  msg.boss.won
+                    ? `${msg.boss.name} tumbang (+25% Energi)${msg.boss.topAttacker ? ` · MVP: ${msg.boss.topAttacker}` : ''}`
+                    : `${msg.boss.name} lolos sebelum waktu habis`,
+                  msg.boss.won ? 'emerald' : 'rose'
+                );
+              }
+              return msg.snapshot;
+            });
+            engineRef.current?.syncSnapshot(msg.snapshot);
+          } else if (msg.type === 'duet:play') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            const [first, second] = msg.exchange.lines;
+            if (first.speaker === 'satpam') {
+              engineRef.current?.setGuardSpeech(first.text, 4.6);
+            } else {
+              engineRef.current?.setHansipSpeech(first.text, 4.6);
+            }
+            if (duetTimerRef.current !== null) window.clearTimeout(duetTimerRef.current);
+            duetTimerRef.current = window.setTimeout(() => {
+              if (second.speaker === 'satpam') {
+                engineRef.current?.setGuardSpeech(second.text, 4.8);
+              } else {
+                engineRef.current?.setHansipSpeech(second.text, 4.8);
+              }
+            }, 3400);
+            ttsEngine.speakDuetExchange(msg.exchange, guardNameRef.current);
+          } else if (msg.type === 'trial:updated') {
+            setSnapshot((prev) => {
+              const prevTrial = prev.activeTrial;
+              if (msg.trial && (!prevTrial || prevTrial.id !== msg.trial.id) && !msg.trial.resolved) {
+                ttsEngine.speakTrialAnnouncement(msg.trial, 'start');
+                showBanner(
+                  `SIDANG: ${msg.trial.defendantName.toUpperCase()}`,
+                  'Komen 1 (Push-Up) · 2 (Kopi) · 3 (Bebas)',
+                  'amber'
+                );
+                engineRef.current?.triggerHighlightCamera(0.0, 1.5, -1.8, 3.0);
+              } else if (msg.trial?.resolved && (!prevTrial || !prevTrial.resolved) && msg.trial.verdict) {
+                ttsEngine.speakTrialAnnouncement(msg.trial, 'verdict');
+                engineRef.current?.triggerTrialVerdict(msg.trial.defendantName, msg.trial.verdict);
+                const label =
+                  msg.trial.verdict === 'pushup'
+                    ? 'HUKUMAN PUSH-UP!'
+                    : msg.trial.verdict === 'kopi'
+                      ? 'TRAKTIR KOPI PAHIT!'
+                      : 'BEBAS BERSYARAT!';
+                showBanner(`KETOK PALU: ${label}`, msg.trial.defendantName, msg.trial.verdict === 'bebas' ? 'emerald' : 'amber');
+              }
+              return msg.snapshot;
+            });
+            engineRef.current?.syncSnapshot(msg.snapshot);
+          } else if (msg.type === 'vendor:pass') {
+            setSnapshot(msg.snapshot);
+            engineRef.current?.syncSnapshot(msg.snapshot);
+            engineRef.current?.triggerVendorPass(msg.kind);
+            ttsEngine.speakVendorPass(msg.kind);
+            showBanner(
+              msg.kind === 'bakso' ? 'BAKSO MALANG LEWAT!' : 'NASGOR TEK-TEK LEWAT!',
+              msg.kind === 'bakso' ? 'Ting-ting! Kuah panas depan pos' : 'Tek-tek! Pedas manis depan portal',
+              msg.kind === 'bakso' ? 'emerald' : 'amber'
+            );
           } else if (msg.type === 'patrol:spawn') {
             setSnapshot(msg.snapshot);
             engineRef.current?.syncSnapshot(msg.snapshot);
             engineRef.current?.triggerPatrolCar();
+            engineRef.current?.triggerHighlightCamera(0.0, 1.8, -1.6, 3.2);
             ttsEngine.speakPatrol(msg.triggerUser);
             showBanner('PATROLI 3D MELINTAS!', `Pengamanan atas perintah ${msg.triggerUser}`, 'sky');
           } else if (msg.type === 'fireworks:burst') {
@@ -644,6 +767,9 @@ export default function App() {
               activePoll={snapshot.activePoll}
               activeTapWar={snapshot.activeTapWar}
               activeQuiz={snapshot.activeQuiz}
+              activeBoss={snapshot.activeBoss}
+              activeTrial={snapshot.activeTrial}
+              ktpCard={ktpCard}
               dawnReport={snapshot.dawnReport}
               onDismissDawnReport={handleDismissDawnReport}
               posLevel={snapshot.posLevel}
@@ -677,6 +803,8 @@ export default function App() {
               activePoll={snapshot.activePoll}
               activeTapWar={snapshot.activeTapWar}
               activeQuiz={snapshot.activeQuiz}
+              activeBoss={snapshot.activeBoss}
+              activeTrial={snapshot.activeTrial}
               presets={snapshot.presets}
               onUpdatePresets={handleUpdatePresets}
               onSoundboard={handleSoundboard}
